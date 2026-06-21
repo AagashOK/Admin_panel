@@ -20,20 +20,47 @@ type QuestionPaperRecord = {
   title: string;
   subjectName: string;
   chapterName: string;
+  category: string | null;
   imageUrl: string;
   year: string | null;
   createdAt: string | null;
 };
 
+const questionPaperCategoryValues = [
+  "Short Answer",
+  "Detail Answer",
+  "Answer in Detail",
+  "Brief Answer",
+  "Answer Briefly",
+  "Very Short Answer",
+  "Detail",
+  "Numerical Problem",
+  "Hot Questions",
+  "Exercise",
+  "Example",
+] as const;
+type QuestionPaperCategory =
+  | ""
+  | (typeof questionPaperCategoryValues)[number];
+
 type FormState = {
   standard: string;
   subjectId: string;
   chapterId: string;
+  category: QuestionPaperCategory;
   year: string;
   imageUrl: string;
 };
 
 const questionPaperTableName = "question_paper";
+
+const categoryOptions: Array<{ value: QuestionPaperCategory; label: string }> = [
+  { value: "", label: "NULL" },
+  ...questionPaperCategoryValues.map((category) => ({
+    value: category,
+    label: category,
+  })),
+];
 
 const getTextValue = (value: unknown): string => {
   if (typeof value !== "string") return "";
@@ -68,10 +95,17 @@ const getQuestionPaperYearFromRow = (row: Record<string, unknown>): string => {
   return getTextValue(row.year);
 };
 
+const getQuestionPaperCategoryFromRow = (
+  row: Record<string, unknown>,
+): string => {
+  return getTextValue(row.category);
+};
+
 const newFormState = (): FormState => ({
   standard: "",
   subjectId: "",
   chapterId: "",
+  category: "",
   year: "",
   imageUrl: "",
 });
@@ -178,6 +212,7 @@ export default function PostQuestionPaper() {
             subjectMatch?.subjectName || getSubjectNameFromRow(row) || "Unknown subject",
           chapterName:
             chapterMatch?.chapterName || getChapterNameFromRow(row) || "Unknown chapter",
+          category: getQuestionPaperCategoryFromRow(row) || null,
           imageUrl: getQuestionPaperImageFromRow(row),
           year: getQuestionPaperYearFromRow(row) || null,
           createdAt:
@@ -259,6 +294,7 @@ export default function PostQuestionPaper() {
         id: paperId,
         subject_id: selectedSubject.id,
         chapter_id: selectedChapter.id,
+        category: formState.category || null,
         year: formState.year,
         file_url: imageUrl,
       };
@@ -288,6 +324,7 @@ export default function PostQuestionPaper() {
           title: `${selectedSubject.subjectName} - ${selectedChapter.chapterName}`,
           subjectName: selectedSubject.subjectName,
           chapterName: selectedChapter.chapterName,
+          category: getQuestionPaperCategoryFromRow(insertedRow) || null,
           imageUrl: getQuestionPaperImageFromRow(insertedRow) || imageUrl,
           year: getQuestionPaperYearFromRow(insertedRow) || formState.year,
           createdAt:
@@ -487,6 +524,28 @@ export default function PostQuestionPaper() {
 
           <label className="block">
             <span className="text-sm font-semibold text-slate-700">
+              Category
+            </span>
+            <select
+              value={formState.category}
+              onChange={(event) =>
+                setFormState((current) => ({
+                  ...current,
+                  category: event.target.value as QuestionPaperCategory,
+                }))
+              }
+              className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
+            >
+              {categoryOptions.map((option) => (
+                <option key={option.value || "null"} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="text-sm font-semibold text-slate-700">
               Chapter
             </span>
             <select
@@ -636,6 +695,9 @@ export default function PostQuestionPaper() {
                       </div>
                       <p className="mt-1 text-sm text-slate-600">
                         {paper.subjectName} | {paper.chapterName}
+                      </p>
+                      <p className="mt-1 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                        {paper.category ?? "NULL"}
                       </p>
                       {paper.year ? (
                         <p className="mt-1 text-xs font-semibold uppercase tracking-[0.18em] text-sky-700">

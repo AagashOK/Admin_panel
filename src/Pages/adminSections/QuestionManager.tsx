@@ -4,6 +4,20 @@ import { supabase } from "../../lib/supabaseClient";
 type Standard = "10th" | "12th";
 type DbStandard = "10" | "12";
 type QuestionMode = "interior" | "book-back";
+const questionCategoryValues = [
+  "Short Answer",
+  "Detail Answer",
+  "Answer in Detail",
+  "Brief Answer",
+  "Answer Briefly",
+  "Very Short Answer",
+  "Detail",
+  "Numerical Problem",
+  "Hot Questions",
+  "Exercise",
+  "Example",
+] as const;
+type QuestionCategory = "" | (typeof questionCategoryValues)[number];
 
 const standardOptions: Array<{ value: Standard; label: string }> = [
   { value: "10th", label: "10" },
@@ -13,6 +27,17 @@ const standardOptions: Array<{ value: Standard; label: string }> = [
 const questionModeOptions: Array<{ value: QuestionMode; label: string }> = [
   { value: "interior", label: "interior" },
   { value: "book-back", label: "book-back" },
+];
+
+const questionCategoryOptions: Array<{
+  value: QuestionCategory;
+  label: string;
+}> = [
+  { value: "", label: "NULL" },
+  ...questionCategoryValues.map((category) => ({
+    value: category,
+    label: category,
+  })),
 ];
 
 type SubjectRow = {
@@ -39,6 +64,7 @@ type QuestionRow = {
   title?: string | null;
   name?: string | null;
   mode: string | null;
+  category?: string | null;
   questions_sections?: string | null;
   level?: number | null;
   created_at: string | null;
@@ -58,12 +84,24 @@ type QuestionForm = {
   chapterId: string;
   questionName: string;
   mode: QuestionMode;
+  category: QuestionCategory;
 };
 
 const mapDbStandardToUi = (standard: DbStandard): Standard =>
   standard === "10" ? "10th" : "12th";
 const mapUiStandardToDb = (standard: Standard): DbStandard =>
   standard === "10th" ? "10" : "12";
+
+const mapDbCategoryToUi = (
+  category: string | null | undefined,
+): QuestionCategory => {
+  if (
+    questionCategoryValues.includes(category as (typeof questionCategoryValues)[number])
+  ) {
+    return category as QuestionCategory;
+  }
+  return "";
+};
 
 const formatTimestamp = (value: string | null) => {
   if (!value) return "Recently updated";
@@ -114,6 +152,7 @@ const getInitialForm = (
     chapterId: matchingChapters[0]?.id ?? "",
     questionName: "",
     mode: "interior",
+    category: "",
   };
 };
 
@@ -196,6 +235,7 @@ export default function QuestionManager() {
         getQuestionText(question).toLowerCase().includes(normalizedSearch) ||
         question.id.toLowerCase().includes(normalizedSearch) ||
         (question.mode ?? "").toLowerCase().includes(normalizedSearch) ||
+        (question.category ?? "").toLowerCase().includes(normalizedSearch) ||
         (question.chapters?.name ?? "").toLowerCase().includes(normalizedSearch)
       );
     });
@@ -378,6 +418,7 @@ export default function QuestionManager() {
         chapterId: nextChapters[0]?.id ?? "",
         questionName: form.questionName,
         mode: form.mode,
+        category: form.category,
       });
       return;
     }
@@ -401,6 +442,7 @@ export default function QuestionManager() {
 
   const handleCreateOrUpdateQuestion = async () => {
     const trimmedQuestionName = form.questionName.trim();
+    const trimmedCategory = form.category.trim();
 
     if (!form.subjectId || !form.chapterId || !trimmedQuestionName) {
       setFormMessage("Please select subject, chapter, and enter the question.");
@@ -440,6 +482,7 @@ export default function QuestionManager() {
       chapter_id: form.chapterId,
       question: trimmedQuestionName,
       mode: form.mode,
+      category: trimmedCategory || null,
     };
 
     if (editingQuestionId) {
@@ -449,7 +492,7 @@ export default function QuestionManager() {
           ...questionPayload,
           updated_at: new Date().toISOString(),
         })
-        .select("id, question, mode")
+        .select("id, question, mode, category")
         .eq("id", editingQuestionId);
 
       if (error) {
@@ -475,7 +518,7 @@ export default function QuestionManager() {
       const { data, error } = await supabase
         .from("questions")
         .insert(questionPayload)
-        .select("id, question, mode")
+        .select("id, question, mode, category")
         .single();
 
       if (error) {
@@ -530,6 +573,7 @@ export default function QuestionManager() {
         question.mode?.toLowerCase() === "book-back"
           ? "book-back"
           : "interior",
+      category: mapDbCategoryToUi(question.category),
     });
     setEditingQuestionId(question.id);
     setFormMessage("");
@@ -713,6 +757,7 @@ export default function QuestionManager() {
                     <th className="px-4 py-4">No.</th>
                     <th className="px-6 py-4">Question</th>
                     <th className="w-[140px] px-4 py-4">Mode</th>
+                    <th className="w-[150px] px-4 py-4">Category</th>
                     <th className="w-[180px] px-4 py-4">Updated</th>
                     <th className="w-[110px] px-3 py-4 text-center">Actions</th>
                   </tr>
@@ -720,7 +765,7 @@ export default function QuestionManager() {
                 <tbody>
                   {isLoading ? (
                     <tr>
-                      <td colSpan={5} className="px-6 py-14 text-center">
+                      <td colSpan={6} className="px-6 py-14 text-center">
                         <p className="text-xl font-semibold text-slate-800">
                           Loading questions...
                         </p>
@@ -731,7 +776,7 @@ export default function QuestionManager() {
                     </tr>
                   ) : filteredQuestions.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-6 py-14 text-center">
+                      <td colSpan={6} className="px-6 py-14 text-center">
                         <p className="text-xl font-semibold text-slate-800">
                           No questions found.
                         </p>
@@ -744,7 +789,7 @@ export default function QuestionManager() {
                     groupedQuestions.map((group) => (
                       <Fragment key={group.chapterId}>
                         <tr className="border-t border-slate-100 bg-[#f8fbff]">
-                          <td colSpan={5} className="px-4 py-4">
+                          <td colSpan={6} className="px-4 py-4">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div className="flex flex-wrap items-center gap-3">
                                 <span className="rounded-full bg-[#dceaff] px-3 py-1 text-xs font-bold uppercase tracking-[0.2em] text-[#2d63ea]">
@@ -778,6 +823,11 @@ export default function QuestionManager() {
                             <td className="px-4 py-4">
                               <span className="rounded-full bg-[#edf5ff] px-3 py-1 text-xs font-semibold text-[#2d63ea]">
                                 {question.mode ?? "interior"}
+                              </span>
+                            </td>
+                            <td className="px-4 py-4">
+                              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+                                {question.category ?? "Uncategorized"}
                               </span>
                             </td>
                             <td className="px-4 py-4 font-medium text-slate-500">
@@ -959,6 +1009,28 @@ export default function QuestionManager() {
                   >
                     {questionModeOptions.map((option) => (
                       <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block md:col-span-2">
+                  <span className="mb-2 block text-sm font-semibold text-slate-700">
+                    Category
+                  </span>
+                  <select
+                    value={form.category}
+                    onChange={(event) =>
+                      handleFormChange(
+                        "category",
+                        event.target.value as QuestionCategory,
+                      )
+                    }
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-700 outline-none transition focus:border-sky-300 focus:bg-white"
+                  >
+                    {questionCategoryOptions.map((option) => (
+                      <option key={option.value || "null"} value={option.value}>
                         {option.label}
                       </option>
                     ))}

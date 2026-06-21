@@ -36,6 +36,7 @@ type NoteRow = {
   question_id: string | null;
   answer_type: string | null;
   note_url: string | null;
+  path: string | null;
   created_at: string | null;
   updated_at: string | null;
 };
@@ -47,6 +48,7 @@ type NoteForm = {
   questionId: string;
   answerType: string;
   noteUrl: string;
+  pathUrl: string;
 };
 
 type EnrichedNoteRow = NoteRow & {
@@ -61,9 +63,9 @@ const standardOptions: Array<{ value: Standard; label: string }> = [
 ];
 
 const answerTypeOptions = [
-  "Eng answers",
+  "Eng answer",
   "Eng quick_recall",
-  "Tam answers",
+  "Tam answer",
   "Tam quick_recall",
 ];
 
@@ -184,6 +186,7 @@ const getInitialForm = (
     questionId: matchingQuestions[0]?.id ?? "",
     answerType: "",
     noteUrl: "",
+    pathUrl: "",
   };
 };
 
@@ -326,6 +329,7 @@ export default function NotesManager() {
 
       return (
         (note.note_url ?? "").toLowerCase().includes(normalizedSearch) ||
+        (note.path ?? "").toLowerCase().includes(normalizedSearch) ||
         getQuestionText(note.question).toLowerCase().includes(normalizedSearch) ||
         (note.question?.id ?? "").toLowerCase().includes(normalizedSearch) ||
         noteChapter.name.toLowerCase().includes(normalizedSearch) ||
@@ -424,7 +428,9 @@ export default function NotesManager() {
   const fetchNotes = async () => {
     const { data, error } = await supabase
       .from("admin_notes")
-      .select("id, question_id, answer_type, note_url, created_at, updated_at")
+      .select(
+        "id, question_id, answer_type, note_url, path, created_at, updated_at",
+      )
       .order("created_at", { ascending: true });
 
     if (error) {
@@ -532,9 +538,10 @@ export default function NotesManager() {
               question.standard === mapUiStandardToDb(nextStandard) &&
               question.subject_id === nextSubjectId &&
               question.chapter_id === (nextChapters[0]?.id ?? ""),
-          )?.id ?? "",
+        )?.id ?? "",
         answerType: form.answerType,
         noteUrl: form.noteUrl,
+        pathUrl: form.pathUrl,
       });
       return;
     }
@@ -582,6 +589,7 @@ export default function NotesManager() {
         ...current,
         answerType: value as string,
         noteUrl: value ? current.noteUrl : "",
+        pathUrl: value ? current.pathUrl : "",
       }));
       return;
     }
@@ -591,6 +599,7 @@ export default function NotesManager() {
 
   const handleSaveNote = async () => {
     const trimmedNoteUrl = form.noteUrl.trim();
+    const trimmedPathUrl = form.pathUrl.trim();
 
     if (
       !form.subjectId ||
@@ -626,11 +635,12 @@ export default function NotesManager() {
             question_id: form.questionId,
             answer_type: form.answerType,
             note_url: trimmedNoteUrl,
+            path: trimmedPathUrl || null,
             updated_at: new Date().toISOString(),
           })
           .eq("id", editingNoteId)
           .select(
-            "id, question_id, answer_type, note_url, created_at, updated_at",
+            "id, question_id, answer_type, note_url, path, created_at, updated_at",
           )
           .single();
 
@@ -654,9 +664,10 @@ export default function NotesManager() {
             question_id: form.questionId,
             answer_type: form.answerType,
             note_url: trimmedNoteUrl,
+            path: trimmedPathUrl || null,
           })
           .select(
-            "id, question_id, answer_type, note_url, created_at, updated_at",
+            "id, question_id, answer_type, note_url, path, created_at, updated_at",
           )
           .single();
 
@@ -709,6 +720,7 @@ export default function NotesManager() {
       questionId: note.question_id ?? "",
       answerType: note.answer_type ?? "",
       noteUrl: note.note_url ?? "",
+      pathUrl: note.path ?? "",
     });
     setEditingNoteId(note.id);
     setFormMessage("");
@@ -869,7 +881,7 @@ export default function NotesManager() {
                   type="text"
                   value={searchTerm}
                   onChange={(event) => setSearchTerm(event.target.value)}
-                  placeholder="Search by note url or chapter..."
+                  placeholder="Search by note URL, path, or chapter..."
                   className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-12 pr-4 text-sm text-slate-700 outline-none transition focus:border-sky-300"
                 />
               </label>
@@ -900,6 +912,9 @@ export default function NotesManager() {
                     <th className="sticky top-0 z-20 bg-[#f8fbff] px-6 py-4">
                       Note URL
                     </th>
+                    <th className="sticky top-0 z-20 bg-[#f8fbff] px-6 py-4">
+                      Path URL
+                    </th>
                     <th className="sticky top-0 z-20 bg-[#f8fbff] w-[140px] px-4 py-4">
                       Updated
                     </th>
@@ -911,7 +926,7 @@ export default function NotesManager() {
                 <tbody>
                   {isLoading ? (
                     <tr>
-                      <td colSpan={5} className="px-6 py-14 text-center">
+                      <td colSpan={6} className="px-6 py-14 text-center">
                         <p className="text-xl font-semibold text-slate-800">
                           Loading notes...
                         </p>
@@ -922,7 +937,7 @@ export default function NotesManager() {
                     </tr>
                   ) : filteredNotes.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-6 py-14 text-center">
+                      <td colSpan={6} className="px-6 py-14 text-center">
                         <p className="text-xl font-semibold text-slate-800">
                           No notes found.
                         </p>
@@ -935,7 +950,7 @@ export default function NotesManager() {
                     groupedNotes.map((group) => (
                       <Fragment key={group.chapterId}>
                         <tr className="border-t border-slate-100 bg-[#f8fbff]">
-                          <td colSpan={5} className="px-4 py-4">
+                          <td colSpan={6} className="px-4 py-4">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div className="flex flex-wrap items-center gap-3">
                                 <span className="rounded-full bg-[#dceaff] px-3 py-1 text-xs font-bold uppercase tracking-[0.2em] text-[#2d63ea]">
@@ -980,6 +995,11 @@ export default function NotesManager() {
                               >
                                 {note.note_url ?? "-"}
                               </a>
+                            </td>
+                            <td className="min-w-[320px] max-w-[480px] px-6 py-4 align-top">
+                              <p className="truncate font-medium text-slate-700">
+                                {note.path ?? "-"}
+                              </p>
                             </td>
                             <td className="px-4 py-4 align-top font-medium text-slate-500">
                               {formatTimestamp(
@@ -1204,6 +1224,26 @@ export default function NotesManager() {
                     placeholder={
                       form.answerType
                         ? "Enter note URL"
+                        : "Select answer type first"
+                    }
+                    disabled={!form.answerType}
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-700 outline-none transition focus:border-sky-300 focus:bg-white disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+                  />
+                </label>
+
+                <label className="block md:col-span-2">
+                  <span className="mb-2 block text-sm font-semibold text-slate-700">
+                    Path URL
+                  </span>
+                  <input
+                    type="text"
+                    value={form.pathUrl}
+                    onChange={(event) =>
+                      handleFormChange("pathUrl", event.target.value)
+                    }
+                    placeholder={
+                      form.answerType
+                        ? "Enter path URL"
                         : "Select answer type first"
                     }
                     disabled={!form.answerType}
