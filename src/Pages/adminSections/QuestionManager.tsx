@@ -17,6 +17,11 @@ const questionCategoryValues = [
   "Exercise",
   "Example",
   "Answer in Following Detail",
+  "Answer in Paragraph",
+  "Distinguish Between",
+  "Give Reasons",
+  "Answer in Briefly"
+   
 ] as const;
 type QuestionCategory = "" | (typeof questionCategoryValues)[number];
 
