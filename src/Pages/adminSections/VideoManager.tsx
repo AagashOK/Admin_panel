@@ -602,7 +602,7 @@ export default function VideoManager() {
   }, [chapters, selectedSubjectId, visibleSubjects]);
 
   useEffect(() => {
-    if (!visibleChapters.some((chapter) => chapter.id === selectedChapterId)) {
+    if (selectedChapterId !== "" && !visibleChapters.some((chapter) => chapter.id === selectedChapterId)) {
       setSelectedChapterId(visibleChapters[0]?.id ?? "");
     }
   }, [selectedChapterId, visibleChapters]);

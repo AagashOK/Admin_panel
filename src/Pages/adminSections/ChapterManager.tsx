@@ -15,6 +15,7 @@ type ChapterRow = {
   id: string;
   subject_id: string;
   name: string;
+  chapter_no: number | null;
   created_at: string | null;
   updated_at: string | null;
   subjects: SubjectRow | null;
@@ -24,6 +25,7 @@ type ChapterQueryRow = {
   id: string;
   subject_id: string;
   name: string;
+  chapter_no: number | null;
   created_at: string | null;
   updated_at: string | null;
   subjects: SubjectRow[] | SubjectRow | null;
@@ -33,6 +35,7 @@ type ChapterForm = {
   standard: Standard;
   subjectId: string;
   chapterName: string;
+  chapterNo: number | string;
 };
 
 const standardOptions: Array<{ value: Standard; label: string }> = [
@@ -45,6 +48,17 @@ const mapDbStandardToUi = (standard: DbStandard): Standard =>
 
 const mapUiStandardToDb = (standard: Standard): DbStandard =>
   standard === "10th" ? "10" : "12";
+
+const getNextChapterNo = (
+  subjectId: string,
+  chaptersList: ChapterRow[],
+): number => {
+  if (!subjectId) return 1;
+  const matching = chaptersList.filter((c) => c.subject_id === subjectId);
+  if (matching.length === 0) return 1;
+  const maxNo = Math.max(...matching.map((c) => c.chapter_no ?? 0));
+  return maxNo > 0 ? maxNo + 1 : matching.length + 1;
+};
 
 const formatTimestamp = (value: string | null) => {
   if (!value) {
@@ -67,15 +81,19 @@ const formatTimestamp = (value: string | null) => {
 const getInitialForm = (
   subjects: SubjectRow[],
   standard: Standard,
+  chaptersList: ChapterRow[] = [],
 ): ChapterForm => {
   const matchingSubjects = subjects.filter(
     (subject) => subject.standard === mapUiStandardToDb(standard),
   );
 
+  const initialSubjectId = matchingSubjects[0]?.id ?? "";
+
   return {
     standard,
-    subjectId: matchingSubjects[0]?.id ?? "",
+    subjectId: initialSubjectId,
     chapterName: "",
+    chapterNo: getNextChapterNo(initialSubjectId, chaptersList),
   };
 };
 
@@ -170,8 +188,9 @@ export default function ChapterManager() {
     const { data, error } = await supabase
       .from("chapters")
       .select(
-        "id, subject_id, name, created_at, updated_at, subjects(id, standard, subject_name)",
+        "id, subject_id, name, chapter_no, created_at, updated_at, subjects(id, standard, subject_name)",
       )
+      .order("chapter_no", { ascending: true })
       .order("created_at", { ascending: true });
 
     if (error) {
@@ -231,7 +250,7 @@ export default function ChapterManager() {
 
   const openModal = () => {
     setEditingChapterId(null);
-    setForm(getInitialForm(subjects, selectedStandard));
+    setForm(getInitialForm(subjects, selectedStandard, chapters));
     setFormMessage("");
     setIsModalOpen(true);
   };
@@ -258,12 +277,28 @@ export default function ChapterManager() {
       const nextSubjects = subjects.filter(
         (subject) => subject.standard === mapUiStandardToDb(nextStandard),
       );
+      const nextSubjectId = nextSubjects[0]?.id ?? "";
 
       setForm({
         standard: nextStandard,
-        subjectId: nextSubjects[0]?.id ?? "",
+        subjectId: nextSubjectId,
         chapterName: form.chapterName,
+        chapterNo: editingChapterId
+          ? form.chapterNo
+          : getNextChapterNo(nextSubjectId, chapters),
       });
+      return;
+    }
+
+    if (key === "subjectId") {
+      const nextSubjectId = value as string;
+      setForm((current) => ({
+        ...current,
+        subjectId: nextSubjectId,
+        chapterNo: editingChapterId
+          ? current.chapterNo
+          : getNextChapterNo(nextSubjectId, chapters),
+      }));
       return;
     }
 
@@ -277,6 +312,9 @@ export default function ChapterManager() {
       setFormMessage("Please select a subject and enter the chapter name.");
       return;
     }
+
+    const parsedChapterNo =
+      Number(form.chapterNo) || getNextChapterNo(form.subjectId, chapters);
 
     const isDuplicate = chapters.some(
       (chapter) =>
@@ -309,6 +347,7 @@ export default function ChapterManager() {
         .update({
           subject_id: form.subjectId,
           name: trimmedChapterName,
+          chapter_no: parsedChapterNo,
           updated_at: new Date().toISOString(),
         })
         .eq("id", editingChapterId);
@@ -323,6 +362,7 @@ export default function ChapterManager() {
       const { error } = await supabase.from("chapters").insert({
         subject_id: form.subjectId,
         name: trimmedChapterName,
+        chapter_no: parsedChapterNo,
       });
 
       if (error) {
@@ -362,6 +402,7 @@ export default function ChapterManager() {
       standard: mapDbStandardToUi(chapter.subjects.standard),
       subjectId: chapter.subject_id,
       chapterName: chapter.name,
+      chapterNo: chapter.chapter_no ?? 1,
     });
     setEditingChapterId(chapter.id);
     setFormMessage("");
@@ -581,7 +622,7 @@ export default function ChapterManager() {
                       >
                         <td className="px-4 py-4">
                           <span className="inline-flex min-w-10 justify-center rounded-xl bg-[#edf5ff] px-3 py-2 font-bold text-[#2d63ea]">
-                            {index + 1}
+                            {chapter.chapter_no ? `Ch ${chapter.chapter_no}` : index + 1}
                           </span>
                         </td>
                         <td className="px-4 py-4">
@@ -726,7 +767,23 @@ export default function ChapterManager() {
                 </select>
               </label>
 
-              <label className="block md:col-span-2">
+              <label className="block">
+                <span className="mb-2 block text-sm font-semibold text-slate-700">
+                  Chapter No.
+                </span>
+                <input
+                  type="number"
+                  min="1"
+                  value={form.chapterNo}
+                  onChange={(event) =>
+                    handleFormChange("chapterNo", event.target.value)
+                  }
+                  placeholder="e.g. 1"
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-700 outline-none transition focus:border-sky-300 focus:bg-white"
+                />
+              </label>
+
+              <label className="block">
                 <span className="mb-2 block text-sm font-semibold text-slate-700">
                   Chapter Name
                 </span>

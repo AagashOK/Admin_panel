@@ -6,12 +6,14 @@ type BoxDraft = {
   subjectName: string;
   chapterName: string;
   standard: string;
+  mode: string;
 };
 
 type QuestionDraft = {
   questionTitle: string;
   options: string[];
   correctAnswerIndex: number;
+  mode: string;
 };
 
 type QuizQuestion = QuestionDraft & {
@@ -27,7 +29,6 @@ type QuizBox = BoxDraft & {
 };
 
 const standardOptions = ["10", "12"];
-const subjectOptions = ["Social", "Science", "Math", "Tamil", "English"];
 type SubjectRecord = {
   id: string;
   subjectName: string;
@@ -150,12 +151,14 @@ const newBoxDraft = (): BoxDraft => ({
   subjectName: "",
   chapterName: "",
   standard: "",
+  mode: "book-back",
 });
 
 const newQuestionDraft = (): QuestionDraft => ({
   questionTitle: "",
   options: ["", "", "", ""],
   correctAnswerIndex: 0,
+  mode: "book-back",
 });
 
 const cardTone = (active: boolean) =>
@@ -237,11 +240,17 @@ export default function AddQuiz() {
       if (!quizId || !questionId) continue;
 
       const options = getOptionsFromQuestionRow(row);
+      const questionMode =
+        typeof row.mode === "string" && row.mode.trim()
+          ? row.mode.trim()
+          : "book-back";
+
       const question: QuizQuestion = {
         id: questionId,
         questionTitle: getQuestionTitleFromRow(row),
         options,
         correctAnswerIndex: getCorrectAnswerIndexFromRow(row, options),
+        mode: questionMode,
         selectedAnswerIndex: null,
         checkedAnswerIndex: null,
       };
@@ -260,7 +269,11 @@ export default function AddQuiz() {
         const subjectId =
           typeof row.subject_id === "string" ? row.subject_id : null;
         const chapterId =
-          typeof row.chapter_id === "string" ? row.chapter_id : null;
+          typeof row.chapter_id === "string"
+            ? row.chapter_id
+            : typeof row.chapter === "string"
+            ? row.chapter
+            : null;
 
         const subjectMatch = mappedSubjects.find((item) => item.id === subjectId);
         const chapterMatch = mappedChapters.find((item) => item.id === chapterId);
@@ -270,6 +283,10 @@ export default function AddQuiz() {
         const standard = subjectMatch?.standard || "";
         const chapterName =
           chapterMatch?.chapterName || getChapterNameFromRow(row) || "";
+        const mode =
+          typeof row.mode === "string" && row.mode.trim()
+            ? row.mode.trim()
+            : "book-back";
 
         return {
           id,
@@ -277,6 +294,7 @@ export default function AddQuiz() {
           subjectName,
           chapterName,
           standard,
+          mode,
           chapterId,
           questions: questionsByQuizId.get(id) ?? [],
         };
@@ -306,24 +324,51 @@ export default function AddQuiz() {
     ) ??
     null;
 
+  const isSubjectSelected = Boolean(boxDraft.subjectName.trim());
+
+  const subjectOptions = useMemo(() => {
+    const dbSubjects = boxDraft.standard
+      ? subjectRecords.filter(
+          (sub) => !sub.standard || sub.standard === boxDraft.standard
+        )
+      : subjectRecords;
+    const names = Array.from(
+      new Set(dbSubjects.map((s) => s.subjectName).filter(Boolean))
+    );
+    return names.sort((a, b) => a.localeCompare(b));
+  }, [subjectRecords, boxDraft.standard]);
+
   const filteredChapterRecords = useMemo(() => {
-    if (!selectedSubjectRecord) return [];
+    if (!boxDraft.subjectName.trim()) return [];
+    const targetSubjectName = boxDraft.subjectName.trim().toLowerCase();
+
+    const matchedSubject =
+      subjectRecords.find(
+        (s) =>
+          s.subjectName.toLowerCase() === targetSubjectName &&
+          (!s.standard || !boxDraft.standard || s.standard === boxDraft.standard)
+      ) ??
+      subjectRecords.find(
+        (s) => s.subjectName.toLowerCase() === targetSubjectName
+      );
+
     const subjectChapters = chapterRecords.filter((chapter) => {
-      if (chapter.subjectId) return chapter.subjectId === selectedSubjectRecord.id;
-      if (chapter.subjectName)
-        return (
-          chapter.subjectName.toLowerCase() ===
-          selectedSubjectRecord.subjectName.toLowerCase()
-        );
-      return false;
+      if (matchedSubject && chapter.subjectId) {
+        return chapter.subjectId === matchedSubject.id;
+      }
+      if (chapter.subjectName) {
+        return chapter.subjectName.toLowerCase() === targetSubjectName;
+      }
+      return true;
     });
 
     const standardMatched = subjectChapters.filter(
-      (chapter) => !chapter.standard || chapter.standard === boxDraft.standard
+      (chapter) =>
+        !chapter.standard || !boxDraft.standard || chapter.standard === boxDraft.standard
     );
 
     return standardMatched.length > 0 ? standardMatched : subjectChapters;
-  }, [chapterRecords, selectedSubjectRecord, boxDraft.standard]);
+  }, [chapterRecords, subjectRecords, boxDraft.subjectName, boxDraft.standard]);
 
   const selectedChapterRecord =
     filteredChapterRecords.find(
@@ -596,28 +641,36 @@ export default function AddQuiz() {
     }
 
     if (editingQuizId !== null) {
-      // UPDATE existing quiz in Supabase (schema-safe fallbacks)
+      // UPDATE existing quiz in Supabase
       const updatePayloads: Record<string, unknown>[] = [
+        {
+          title: boxDraft.quizTitle,
+          subject_id: subjectId,
+          chapter_id: chapterId,
+          mode: boxDraft.mode,
+        },
         {
           title: boxDraft.quizTitle,
           subject_id: subjectId,
           chapter_id: chapterId,
         },
         {
+          title: boxDraft.quizTitle,
+          subject_id: subjectId,
+          mode: boxDraft.mode,
+        },
+        {
           quiz_title: boxDraft.quizTitle,
           subject_id: subjectId,
           chapter_id: chapterId,
-        },
-        {
-          name: boxDraft.quizTitle,
-          subject_id: subjectId,
-          chapter_id: chapterId,
+          mode: boxDraft.mode,
         },
       ];
 
       let updateError: { message?: string } | null = null;
       let updated = false;
-      for (const payload of updatePayloads) {
+      const errors: string[] = [];
+      for (const [idx, payload] of updatePayloads.entries()) {
         const { error } = await supabase
           .from("quizzes")
           .update(payload)
@@ -628,12 +681,13 @@ export default function AddQuiz() {
           updateError = null;
           break;
         }
+        errors.push(`Payload ${idx + 1} (${Object.keys(payload).join(", ")}): ${error.message}`);
         updateError = error;
       }
 
       if (!updated) {
         console.error("Update quiz error:", updateError?.message);
-        alert("❌ Failed to update quiz: " + (updateError?.message ?? "Unknown error"));
+        alert("❌ Failed to update quiz.\n\nErrors:\n" + errors.join("\n"));
         setLoading(false);
         return;
       }
@@ -645,31 +699,38 @@ export default function AddQuiz() {
         )
       );
     } else {
-      // INSERT new quiz into Supabase (schema-safe fallbacks)
+      // INSERT new quiz into Supabase (exact schema: title, subject_id, chapter_id, mode, total_questions)
       const insertPayloads: Record<string, unknown>[] = [
         {
           title: boxDraft.quizTitle,
           subject_id: subjectId,
           chapter_id: chapterId,
+          mode: boxDraft.mode,
           total_questions: 0,
+        },
+        {
+          title: boxDraft.quizTitle,
+          subject_id: subjectId,
+          chapter_id: chapterId,
+          mode: boxDraft.mode,
+        },
+        {
+          title: boxDraft.quizTitle,
+          subject_id: subjectId,
+          chapter_id: chapterId,
         },
         {
           quiz_title: boxDraft.quizTitle,
           subject_id: subjectId,
           chapter_id: chapterId,
-          total_questions: 0,
-        },
-        {
-          name: boxDraft.quizTitle,
-          subject_id: subjectId,
-          chapter_id: chapterId,
-          total_questions: 0,
+          mode: boxDraft.mode,
         },
       ];
 
       let data: Record<string, unknown> | null = null;
       let insertError: { message?: string } | null = null;
-      for (const payload of insertPayloads) {
+      const errors: string[] = [];
+      for (const [idx, payload] of insertPayloads.entries()) {
         const result = await supabase
           .from("quizzes")
           .insert([payload])
@@ -681,12 +742,13 @@ export default function AddQuiz() {
           insertError = null;
           break;
         }
+        errors.push(`Payload ${idx + 1} (${Object.keys(payload).join(", ")}): ${result.error?.message}`);
         insertError = result.error ?? insertError;
       }
 
       if (!data) {
         console.error("Insert quiz error:", insertError?.message);
-        alert("❌ Failed to save quiz: " + (insertError?.message ?? "Unknown error"));
+        alert("❌ Failed to save quiz.\n\nErrors:\n" + errors.join("\n"));
         setLoading(false);
         return;
       }
@@ -716,6 +778,7 @@ export default function AddQuiz() {
       subjectName: quiz.subjectName,
       chapterName: quiz.chapterName,
       standard: quiz.standard,
+      mode: quiz.mode || "book-back",
     });
     setEditingQuizId(quizId);
     setSelectedQuizId(null);
@@ -726,113 +789,33 @@ export default function AddQuiz() {
   const deleteBox = async (quizId: string) => {
     setDeletingQuizId(quizId);
     try {
-      const { data: quizRow, error: quizRowError } = await supabase
-        .from("quizzes")
-        .select("subject_id, chapter_id")
-        .eq("id", quizId)
-        .single();
-
-      if (quizRowError) {
-        console.error("Fetch quiz before delete error:", quizRowError.message);
-        alert("❌ Failed to delete quiz: " + quizRowError.message);
-        return;
+      // 1. Delete associated questions from quiz_questions table first
+      for (const column of ["quizzes_id", "quiz_id"]) {
+        const { error } = await supabase
+          .from("quiz_questions")
+          .delete()
+          .eq(column, quizId);
+        if (!error) break;
       }
 
-      const subjectId =
-        typeof quizRow?.subject_id === "string" ? quizRow.subject_id : null;
-      const chapterId =
-        typeof quizRow?.chapter_id === "string" ? quizRow.chapter_id : null;
-
+      // 2. Delete the quiz row from quizzes table
       const { error: deleteQuizError } = await supabase
         .from("quizzes")
         .delete()
         .eq("id", quizId);
 
       if (deleteQuizError) {
-        let questionDeleteError: { message?: string } | null = null;
-        let questionsDeleted = false;
-
-        for (const column of ["quiz_id", "quizzes_id"]) {
-          const { error } = await supabase
-            .from("quiz_questions")
-            .delete()
-            .eq(column, quizId);
-
-          if (!error) {
-            questionsDeleted = true;
-            questionDeleteError = null;
-            break;
-          }
-
-          questionDeleteError = error;
-        }
-
-        if (!questionsDeleted) {
-          console.error("Delete related questions error:", questionDeleteError?.message);
-          alert(
-            "❌ Failed to delete quiz questions: " +
-              (questionDeleteError?.message ?? "Unknown error")
-          );
-          return;
-        }
-
-        const { error: retryDeleteQuizError } = await supabase
-          .from("quizzes")
-          .delete()
-          .eq("id", quizId);
-
-        if (retryDeleteQuizError) {
-          console.error("Delete quiz error:", retryDeleteQuizError.message);
-          alert("❌ Failed to delete quiz: " + retryDeleteQuizError.message);
-          return;
-        }
-      }
-
-      // Delete subject row only when no other quizzes use that subject.
-      if (chapterId) {
-        const { count, error: chapterCountError } = await supabase
-          .from("quizzes")
-          .select("id", { count: "exact", head: true })
-          .eq("chapter_id", chapterId);
-
-        if (chapterCountError) {
-          console.error("Count chapter usage error:", chapterCountError.message);
-        } else if ((count ?? 0) === 0) {
-          const { error: deleteChapterError } = await supabase
-            .from("chapters")
-            .delete()
-            .eq("id", chapterId);
-
-          if (deleteChapterError) {
-            console.error("Delete chapter error:", deleteChapterError.message);
-          }
-        }
-      }
-
-      // Delete subject row only when no other quizzes use that subject.
-      if (subjectId) {
-        const { count, error: countError } = await supabase
-          .from("quizzes")
-          .select("id", { count: "exact", head: true })
-          .eq("subject_id", subjectId);
-
-        if (countError) {
-          console.error("Count subject usage error:", countError.message);
-        } else if ((count ?? 0) === 0) {
-          const { error: deleteSubjectError } = await supabase
-            .from("subjects")
-            .delete()
-            .eq("id", subjectId);
-
-          if (deleteSubjectError) {
-            console.error("Delete subject error:", deleteSubjectError.message);
-          }
-        }
+        console.error("Delete quiz error:", deleteQuizError.message);
+        alert("❌ Failed to delete quiz: " + deleteQuizError.message);
+        return;
       }
 
       await loadAllQuizData();
       if (selectedQuizId === quizId) setSelectedQuizId(null);
       if (editingQuizId === quizId) resetBoxDraft();
+    } catch (err: any) {
+      console.error("Unexpected delete error:", err);
+      alert("❌ Delete error: " + (err?.message ?? String(err)));
     } finally {
       setDeletingQuizId(null);
     }
@@ -846,6 +829,15 @@ export default function AddQuiz() {
     if (editingQuestionId !== null) {
       // UPDATE existing question in Supabase with schema-safe fallbacks
       const updatePayloads: Record<string, unknown>[] = [
+        {
+          quizzes_id: selectedQuiz.id,
+          question: questionDraft.questionTitle,
+          option_a: questionDraft.options[0],
+          option_b: questionDraft.options[1],
+          option_c: questionDraft.options[2],
+          option_d: questionDraft.options[3],
+          correct_option: String.fromCharCode(65 + questionDraft.correctAnswerIndex),
+        },
         {
           quiz_id: selectedQuiz.id,
           chapter_id: selectedQuiz.chapterId ?? null,
@@ -877,8 +869,9 @@ export default function AddQuiz() {
 
       let updateError: { message?: string } | null = null;
       let updated = false;
+      const errors: string[] = [];
 
-      for (const payload of updatePayloads) {
+      for (const [idx, payload] of updatePayloads.entries()) {
         const { error } = await supabase
           .from("quiz_questions")
           .update(payload)
@@ -890,15 +883,20 @@ export default function AddQuiz() {
           break;
         }
 
+        errors.push(`Payload ${idx + 1} failed: ${error.message}`);
         updateError = error;
       }
 
       if (!updated) {
         console.error("Update question error:", updateError?.message);
-        alert("❌ Failed to update question: " + (updateError?.message ?? "Unknown error"));
+        const { data: sampleData } = await supabase.from("quiz_questions").select("*").limit(1);
+        const columns = sampleData && sampleData.length > 0 ? Object.keys(sampleData[0]).join(", ") : "unknown";
+        alert("❌ Failed to update question.\n\nErrors:\n" + errors.join("\n") + "\n\nActual database columns in 'quiz_questions': " + columns);
         setLoading(false);
         return;
       }
+
+
 
       // Update local state
       setQuizBoxes((current) =>
@@ -906,6 +904,7 @@ export default function AddQuiz() {
           if (quiz.id !== selectedQuiz.id) return quiz;
           return {
             ...quiz,
+            mode: questionDraft.mode,
             questions: quiz.questions.map((question) =>
               question.id === editingQuestionId
                 ? {
@@ -913,6 +912,7 @@ export default function AddQuiz() {
                     questionTitle: questionDraft.questionTitle,
                     options: questionDraft.options,
                     correctAnswerIndex: questionDraft.correctAnswerIndex,
+                    mode: questionDraft.mode,
                     selectedAnswerIndex: null,
                     checkedAnswerIndex: null,
                   }
@@ -924,6 +924,15 @@ export default function AddQuiz() {
     } else {
       // INSERT new question into Supabase with schema-safe fallbacks
       const insertPayloads: Record<string, unknown>[] = [
+        {
+          quizzes_id: selectedQuiz.id,
+          question: questionDraft.questionTitle,
+          option_a: questionDraft.options[0],
+          option_b: questionDraft.options[1],
+          option_c: questionDraft.options[2],
+          option_d: questionDraft.options[3],
+          correct_option: String.fromCharCode(65 + questionDraft.correctAnswerIndex),
+        },
         {
           quiz_id: selectedQuiz.id,
           chapter_id: selectedQuiz.chapterId ?? null,
@@ -955,8 +964,9 @@ export default function AddQuiz() {
 
       let data: Record<string, unknown> | null = null;
       let insertError: { message?: string } | null = null;
+      const errors: string[] = [];
 
-      for (const payload of insertPayloads) {
+      for (const [idx, payload] of insertPayloads.entries()) {
         const result = await supabase
           .from("quiz_questions")
           .insert([payload])
@@ -969,21 +979,30 @@ export default function AddQuiz() {
           break;
         }
 
+        errors.push(`Payload ${idx + 1} failed: ${result.error?.message}`);
         insertError = result.error ?? insertError;
       }
 
       if (!data) {
         console.error("Insert question error:", insertError?.message);
-        alert("❌ Failed to save question: " + (insertError?.message ?? "Unknown error"));
+        const { data: sampleData } = await supabase.from("quiz_questions").select("*").limit(1);
+        const columns = sampleData && sampleData.length > 0 ? Object.keys(sampleData[0]).join(", ") : "unknown";
+        alert("❌ Failed to save question.\n\nErrors:\n" + errors.join("\n") + "\n\nActual database columns in 'quiz_questions': " + columns);
         setLoading(false);
         return;
       }
 
-      // Also update total_questions count in quizzes table
-      await supabase
-        .from("quizzes")
-        .update({ total_questions: selectedQuiz.questions.length + 1 })
-        .eq("id", selectedQuiz.id);
+      // Try updating total_questions count and mode in quizzes table
+      try {
+        await supabase
+          .from("quizzes")
+          .update({
+            total_questions: selectedQuiz.questions.length + 1,
+          })
+          .eq("id", selectedQuiz.id);
+      } catch (e) {
+        console.warn("Could not update total_questions/mode on quizzes table:", e);
+      }
 
       // Add to local state using Supabase returned UUID
       setQuizBoxes((current) =>
@@ -991,13 +1010,15 @@ export default function AddQuiz() {
           if (quiz.id !== selectedQuiz.id) return quiz;
           return {
             ...quiz,
+            mode: questionDraft.mode,
             questions: [
-                ...quiz.questions,
+              ...quiz.questions,
               {
                 id: String(data.id), // ← real UUID from Supabase
                 questionTitle: questionDraft.questionTitle,
                 options: questionDraft.options,
                 correctAnswerIndex: questionDraft.correctAnswerIndex,
+                mode: questionDraft.mode,
                 selectedAnswerIndex: null,
                 checkedAnswerIndex: null,
               },
@@ -1020,6 +1041,7 @@ export default function AddQuiz() {
       questionTitle: question.questionTitle,
       options: [...question.options],
       correctAnswerIndex: question.correctAnswerIndex,
+      mode: question.mode || "book-back",
     });
     setEditingQuestionId(questionId);
   };
@@ -1184,6 +1206,8 @@ export default function AddQuiz() {
               />
             </label>
           </div>
+
+
 
           <div className="mt-6">
             <h4 className="text-lg font-semibold text-slate-900">
@@ -1442,7 +1466,7 @@ export default function AddQuiz() {
             <div className="relative mt-2" ref={chapterMenuRef}>
               <div
                 className={`rounded-[1.6rem] border bg-slate-50 transition ${
-                  selectedSubjectRecord
+                  isSubjectSelected
                     ? "border-slate-200 focus-within:border-sky-300 focus-within:bg-white"
                     : "border-slate-200 bg-slate-100"
                 }`}
@@ -1452,30 +1476,30 @@ export default function AddQuiz() {
                     type="text"
                     value={boxDraft.chapterName}
                     onFocus={() => {
-                      if (selectedSubjectRecord) setChapterMenuOpen(true);
+                      if (isSubjectSelected) setChapterMenuOpen(true);
                     }}
                     onChange={(event) => {
                       setBoxDraft((current) => ({
                         ...current,
                         chapterName: event.target.value,
                       }));
-                      if (selectedSubjectRecord) setChapterMenuOpen(true);
+                      if (isSubjectSelected) setChapterMenuOpen(true);
                     }}
                     placeholder={
-                      selectedSubjectRecord
+                      isSubjectSelected
                         ? "Select or type chapter name"
                         : "Select subject first"
                     }
-                    disabled={!selectedSubjectRecord}
+                    disabled={!isSubjectSelected}
                     className="w-full bg-transparent text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:text-slate-400"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      if (!selectedSubjectRecord) return;
+                      if (!isSubjectSelected) return;
                       setChapterMenuOpen((current) => !current);
                     }}
-                    disabled={!selectedSubjectRecord}
+                    disabled={!isSubjectSelected}
                     className="rounded-full p-1 text-slate-500 transition hover:bg-slate-200 hover:text-slate-700 disabled:cursor-not-allowed disabled:text-slate-300"
                     aria-label="Toggle chapter options"
                   >
@@ -1495,7 +1519,7 @@ export default function AddQuiz() {
                 </div>
               </div>
 
-              {selectedSubjectRecord && chapterMenuOpen ? (
+              {isSubjectSelected && chapterMenuOpen ? (
                 <div className="absolute z-20 mt-3 w-full overflow-hidden rounded-[1.6rem] border border-sky-100 bg-white shadow-[0_24px_48px_rgba(15,23,42,0.14)]">
                   <div className="border-b border-slate-100 bg-gradient-to-r from-sky-50 to-cyan-50 px-4 py-3">
                     <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-600">
@@ -1503,7 +1527,7 @@ export default function AddQuiz() {
                     </p>
                     <p className="mt-1 text-sm text-slate-500">
                       {visibleChapterRecords.length} chapter
-                      {visibleChapterRecords.length === 1 ? "" : "s"} for {selectedSubjectRecord.subjectName}
+                      {visibleChapterRecords.length === 1 ? "" : "s"} for {boxDraft.subjectName}
                     </p>
                   </div>
 
@@ -1555,6 +1579,25 @@ export default function AddQuiz() {
                 {boxDraft.standard ? `, standard ${boxDraft.standard}` : ""}.
               </p>
             ) : null}
+          </label>
+
+          <label className="block">
+            <span className="text-sm font-semibold text-slate-700">
+              Mode
+            </span>
+            <select
+              value={boxDraft.mode}
+              onChange={(event) =>
+                setBoxDraft((current) => ({
+                  ...current,
+                  mode: event.target.value,
+                }))
+              }
+              className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
+            >
+              <option value="book-back">book-back</option>
+              <option value="interior">interior</option>
+            </select>
           </label>
         </div>
 
@@ -1680,6 +1723,9 @@ export default function AddQuiz() {
                     </span>
                     <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
                       {quiz.questions.length} Questions
+                    </span>
+                    <span className="rounded-full bg-cyan-100 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-cyan-700">
+                      {quiz.mode || "book-back"}
                     </span>
                   </div>
 

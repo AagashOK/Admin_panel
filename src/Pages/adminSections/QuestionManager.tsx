@@ -337,6 +337,41 @@ export default function QuestionManager() {
     setQuestions(normalizedRows);
   };
 
+  const syncSubjectQuestionCount = async (subjectId: string) => {
+    if (!subjectId) {
+      return true;
+    }
+
+    const { count, error: countError } = await supabase
+      .from("questions")
+      .select("id", { count: "exact", head: true })
+      .eq("subject_id", subjectId);
+
+    if (countError) {
+      console.error("Supabase questions count error:", countError);
+      setFormMessage(
+        countError.message || "Question saved, but count was not refreshed.",
+      );
+      return false;
+    }
+
+    const { error: updateError } = await supabase
+      .from("subject_meta_data")
+      .update({ question_count: count ?? 0 })
+      .eq("subject_id", subjectId);
+
+    if (updateError) {
+      console.error("Supabase subject_meta_data update error:", updateError);
+      setFormMessage(
+        updateError.message ||
+          "Question saved, but subject question count was not updated.",
+      );
+      return false;
+    }
+
+    return true;
+  };
+
   useEffect(() => {
     const loadData = async () => {
       setIsLoading(true);
@@ -373,7 +408,7 @@ export default function QuestionManager() {
   }, [chapters, selectedSubjectId, visibleSubjects]);
 
   useEffect(() => {
-    if (!visibleChapters.some((chapter) => chapter.id === selectedChapterId)) {
+    if (selectedChapterId !== "" && !visibleChapters.some((chapter) => chapter.id === selectedChapterId)) {
       setSelectedChapterId(visibleChapters[0]?.id ?? "");
     }
   }, [selectedChapterId, visibleChapters]);
@@ -441,6 +476,9 @@ export default function QuestionManager() {
   };
 
   const handleCreateOrUpdateQuestion = async () => {
+    const previousQuestion = editingQuestionId
+      ? questions.find((question) => question.id === editingQuestionId)
+      : null;
     const trimmedQuestionName = form.questionName.trim();
     const trimmedCategory = form.category.trim();
 
@@ -537,6 +575,17 @@ export default function QuestionManager() {
       }
     }
 
+    const subjectIdsToSync = new Set<string>([form.subjectId]);
+    if (previousQuestion?.subject_id) {
+      subjectIdsToSync.add(previousQuestion.subject_id);
+    }
+
+    const syncResults = await Promise.all(
+      Array.from(subjectIdsToSync).map((subjectId) =>
+        syncSubjectQuestionCount(subjectId),
+      ),
+    );
+
     await fetchQuestions();
     const selectedFormSubject = subjects.find(
       (subject) => subject.id === form.subjectId,
@@ -548,7 +597,9 @@ export default function QuestionManager() {
     setSelectedChapterId(form.chapterId);
     setSearchTerm("");
     setIsSubmitting(false);
-    closeModal();
+    if (syncResults.every(Boolean)) {
+      closeModal();
+    }
   };
 
   const handleEditQuestion = (questionId: string) => {
@@ -588,6 +639,7 @@ export default function QuestionManager() {
       return;
     }
 
+    const questionToDelete = questions.find((item) => item.id === questionId);
     const { error } = await supabase
       .from("questions")
       .delete()
@@ -599,6 +651,9 @@ export default function QuestionManager() {
       return;
     }
 
+    if (questionToDelete?.subject_id) {
+      await syncSubjectQuestionCount(questionToDelete.subject_id);
+    }
     await fetchQuestions();
   };
 

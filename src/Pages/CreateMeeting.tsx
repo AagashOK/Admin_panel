@@ -8,7 +8,7 @@ type SessionRow = {
   instructor_name: string | null;
   session_date: string | null;
   start_time: string | null;
-  Seat_Limited: number | null;
+  seat_limited: number | null;
   thumbnail_url: string | null;
   meeting_url?: string | null;
   recorded_url?: string | null;
@@ -24,7 +24,7 @@ type SessionWriteRow = {
   instructor_name: string | null;
   session_date: string | null;
   start_time: string | null;
-  Seat_Limited: number | null;
+  seat_limited: number | null;
   thumbnail_url: string | null;
   meeting_url?: string | null;
   recorded_url?: string | null;
@@ -37,7 +37,7 @@ const DEFAULT_SESSION_TABLE = SESSION_TABLE_CANDIDATES[0];
 const OPTIONAL_SESSION_WRITE_COLUMNS: Array<keyof SessionWriteRow> = [
   "session_date",
   "start_time",
-  "Seat_Limited",
+  "seat_limited",
   "thumbnail_url",
   "meeting_url",
   "recorded_url",
@@ -203,7 +203,7 @@ function sessionPayloadFromMeeting(
     instructor_name: meeting.host.trim() || null,
     session_date: meeting.startDate || null,
     start_time: normalizeTimeForForm(meeting.startTime) || null,
-    Seat_Limited: Number.isFinite(meeting.seatLimit) ? meeting.seatLimit : null,
+    seat_limited: Number.isFinite(meeting.seatLimit) ? meeting.seatLimit : null,
     thumbnail_url: meeting.thumbnailUrl.trim() || null,
     status: meeting.status,
   };
@@ -254,7 +254,7 @@ function sessionRowToMeetingRecord(row: SessionRow): MeetingRecord {
     startDate,
     startTime,
     durationMinutes: 60,
-    seatLimit: row.Seat_Limited ?? 50,
+    seatLimit: row.seat_limited ?? 50,
     recordingStatus: recordingValue ? "completed" : "not-started",
     recordingUrl: recordingValue,
     recordedUrl: recordedValue,
@@ -395,44 +395,96 @@ export default function CreateMeeting() {
   const persistSessionRow = async (meeting: MeetingRecord) => {
     setPersistError(null);
     const payload = sessionPayloadFromMeeting(meeting);
-    const { error } = await supabase
+    const { id, ...updateFields } = payload;
+
+    console.log("[CreateMeeting] Persisting session row:", { id, table: sessionTableName, payload });
+
+    // 1. Try UPDATE first (for existing rows)
+    const { data: updateData, error: updateError } = await supabase
       .from(sessionTableName)
-      .upsert(payload, {
-        onConflict: "id",
-      });
-    if (!error) return;
+      .update(updateFields)
+      .eq("id", id)
+      .select();
 
-    const message = error.message?.toLowerCase() ?? "";
-    const missingColumnFallbackPayload = fallbackPayloadWithoutMissingColumns(
-      payload,
-      message,
-    );
+    console.log("[CreateMeeting] Update result:", { updateData, updateError });
 
-    if (missingColumnFallbackPayload) {
-      const { error: fallbackError } = await supabase
-        .from(sessionTableName)
-        .upsert(missingColumnFallbackPayload, { onConflict: "id" });
-      if (!fallbackError) return;
-      setPersistError(fallbackError.message);
+    if (!updateError && updateData && updateData.length > 0) {
+      console.log("[CreateMeeting] Update succeeded, rows affected:", updateData.length);
       return;
     }
 
+    if (updateError) {
+      console.warn("[CreateMeeting] Update error:", updateError.message);
+      // If the error is about a missing column, try the fallback payload
+      const message = updateError.message?.toLowerCase() ?? "";
+      const missingColumnFallbackPayload = fallbackPayloadWithoutMissingColumns(
+        payload,
+        message,
+      );
+      if (missingColumnFallbackPayload) {
+        const { id: fbId, ...fbUpdateFields } = missingColumnFallbackPayload as SessionWriteRow;
+        const { data: fbData, error: fbError } = await supabase
+          .from(sessionTableName)
+          .update(fbUpdateFields)
+          .eq("id", fbId)
+          .select();
+        if (!fbError && fbData && fbData.length > 0) return;
+        if (fbError) {
+          setPersistError(fbError.message);
+          return;
+        }
+      }
+    }
+
+    // 2. No rows updated — row doesn't exist yet, INSERT it
+    console.log("[CreateMeeting] No rows updated, attempting INSERT...");
+    const { data: insertData, error: insertError } = await supabase
+      .from(sessionTableName)
+      .insert(payload)
+      .select();
+
+    console.log("[CreateMeeting] Insert result:", { insertData, insertError });
+
+    if (!insertError) {
+      console.log("[CreateMeeting] Insert succeeded");
+      return;
+    }
+
+    // Handle missing column fallback for insert
+    const insertMessage = insertError.message?.toLowerCase() ?? "";
+    const missingColumnFallback = fallbackPayloadWithoutMissingColumns(
+      payload,
+      insertMessage,
+    );
+
+    if (missingColumnFallback) {
+      const { error: fbInsertError } = await supabase
+        .from(sessionTableName)
+        .insert(missingColumnFallback)
+        .select();
+      if (!fbInsertError) return;
+      setPersistError(fbInsertError.message);
+      return;
+    }
+
+    // Handle invalid start_time fallback
     const invalidStartTime =
-      message.includes("start_time") &&
-      (message.includes("invalid input syntax") ||
-        message.includes("date/time field value out of range"));
+      insertMessage.includes("start_time") &&
+      (insertMessage.includes("invalid input syntax") ||
+        insertMessage.includes("date/time field value out of range"));
 
     if (invalidStartTime && payload.start_time !== meeting.startTime) {
       const fallbackPayload = { ...payload, start_time: meeting.startTime || null };
-      const { error: fallbackError } = await supabase
+      const { error: fbError } = await supabase
         .from(sessionTableName)
-        .upsert(fallbackPayload, { onConflict: "id" });
-      if (!fallbackError) return;
-      setPersistError(fallbackError.message);
+        .insert(fallbackPayload)
+        .select();
+      if (!fbError) return;
+      setPersistError(fbError.message);
       return;
     }
 
-    setPersistError(error.message);
+    setPersistError(insertError.message);
   };
 
   const deleteSessionRow = async (meetingId: string) => {
@@ -476,9 +528,11 @@ export default function CreateMeeting() {
             if (sourceStatus === meeting.status) continue;
 
             const payload = sessionPayloadFromMeeting(meeting);
+            const { id, ...updateFields } = payload;
             const { error: normalizeError } = await supabase
               .from(candidateTable)
-              .upsert(payload, { onConflict: "id" });
+              .update(updateFields)
+              .eq("id", id);
             if (normalizeError) {
               setPersistError(normalizeError.message);
               break;

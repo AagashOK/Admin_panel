@@ -7,60 +7,23 @@ type SubjectRecord = {
   standard: string | null;
 };
 
-type ChapterRecord = {
-  id: string;
-  chapterName: string;
-  subjectId: string | null;
-  subjectName: string | null;
-  standard: string | null;
-};
-
 type QuestionPaperRecord = {
   id: string;
   title: string;
   subjectName: string;
-  chapterName: string;
-  category: string | null;
   imageUrl: string;
   year: string | null;
   createdAt: string | null;
 };
 
-const questionPaperCategoryValues = [
-  "Short Answer",
-  "Detail Answer",
-  "Answer in Detail",
-  "Brief Answer",
-  "Answer Briefly",
-  "Very Short Answer",
-  "Detail",
-  "Numerical Problem",
-  "Hot Questions",
-  "Exercise",
-  "Example",
-] as const;
-type QuestionPaperCategory =
-  | ""
-  | (typeof questionPaperCategoryValues)[number];
-
 type FormState = {
   standard: string;
   subjectId: string;
-  chapterId: string;
-  category: QuestionPaperCategory;
   year: string;
   imageUrl: string;
 };
 
 const questionPaperTableName = "question_paper";
-
-const categoryOptions: Array<{ value: QuestionPaperCategory; label: string }> = [
-  { value: "", label: "NULL" },
-  ...questionPaperCategoryValues.map((category) => ({
-    value: category,
-    label: category,
-  })),
-];
 
 const getTextValue = (value: unknown): string => {
   if (typeof value !== "string") return "";
@@ -77,35 +40,18 @@ const getSubjectNameFromRow = (row: Record<string, unknown>): string => {
   );
 };
 
-const getChapterNameFromRow = (row: Record<string, unknown>): string => {
-  return (
-    getTextValue(row.chapter_name) ||
-    getTextValue(row.chapterName) ||
-    getTextValue(row.chapter) ||
-    getTextValue(row.name) ||
-    getTextValue(row.title)
-  );
-};
-
 const getQuestionPaperImageFromRow = (row: Record<string, unknown>): string => {
   return getTextValue(row.file_url);
 };
 
 const getQuestionPaperYearFromRow = (row: Record<string, unknown>): string => {
+  if (typeof row.year === "number") return String(row.year);
   return getTextValue(row.year);
-};
-
-const getQuestionPaperCategoryFromRow = (
-  row: Record<string, unknown>,
-): string => {
-  return getTextValue(row.category);
 };
 
 const newFormState = (): FormState => ({
   standard: "",
   subjectId: "",
-  chapterId: "",
-  category: "",
   year: "",
   imageUrl: "",
 });
@@ -113,7 +59,6 @@ const newFormState = (): FormState => ({
 export default function PostQuestionPaper() {
   const [formState, setFormState] = useState<FormState>(newFormState);
   const [subjectRecords, setSubjectRecords] = useState<SubjectRecord[]>([]);
-  const [chapterRecords, setChapterRecords] = useState<ChapterRecord[]>([]);
   const [papers, setPapers] = useState<QuestionPaperRecord[]>([]);
   const [saving, setSaving] = useState(false);
   const [deletingPaperId, setDeletingPaperId] = useState<string | null>(null);
@@ -125,19 +70,10 @@ export default function PostQuestionPaper() {
     setLoading(true);
     setLoadError(null);
 
-    const [subjectsRes, chaptersRes] = await Promise.all([
-      supabase.from("subjects").select("*"),
-      supabase.from("chapters").select("*"),
-    ]);
+    const subjectsRes = await supabase.from("subjects").select("*");
 
     if (subjectsRes.error) {
       setLoadError(subjectsRes.error.message);
-      setLoading(false);
-      return;
-    }
-
-    if (chaptersRes.error) {
-      setLoadError(chaptersRes.error.message);
       setLoading(false);
       return;
     }
@@ -154,22 +90,6 @@ export default function PostQuestionPaper() {
         return { id, subjectName, standard };
       })
       .filter((subject) => subject.id && subject.subjectName);
-
-    const mappedChapters: ChapterRecord[] = (chaptersRes.data ?? [])
-      .map((row) => {
-        const id = typeof row.id === "string" ? row.id : "";
-        const chapterName = getChapterNameFromRow(row);
-        const subjectId =
-          typeof row.subject_id === "string" ? row.subject_id : null;
-        const subjectName = getSubjectNameFromRow(row) || null;
-        const standard =
-          row.standard !== null && row.standard !== undefined
-            ? String(row.standard)
-            : null;
-
-        return { id, chapterName, subjectId, subjectName, standard };
-      })
-      .filter((chapter) => chapter.id && chapter.chapterName);
 
     let papersError: string | null = null;
     let detectedTable: string | null = null;
@@ -195,26 +115,18 @@ export default function PostQuestionPaper() {
 
         const subjectId =
           typeof row.subject_id === "string" ? row.subject_id : null;
-        const chapterId =
-          typeof row.chapter_id === "string" ? row.chapter_id : null;
 
         const subjectMatch = mappedSubjects.find((item) => item.id === subjectId);
-        const chapterMatch = mappedChapters.find((item) => item.id === chapterId);
+        const subjectName =
+          subjectMatch?.subjectName || getSubjectNameFromRow(row) || "Unknown subject";
+        const paperYear = getQuestionPaperYearFromRow(row);
 
         return {
           id,
-          title: `${
-            subjectMatch?.subjectName || getSubjectNameFromRow(row) || "Unknown subject"
-          } - ${
-            chapterMatch?.chapterName || getChapterNameFromRow(row) || "Unknown chapter"
-          }`,
-          subjectName:
-            subjectMatch?.subjectName || getSubjectNameFromRow(row) || "Unknown subject",
-          chapterName:
-            chapterMatch?.chapterName || getChapterNameFromRow(row) || "Unknown chapter",
-          category: getQuestionPaperCategoryFromRow(row) || null,
+          title: paperYear ? `${subjectName} (${paperYear})` : subjectName,
+          subjectName,
           imageUrl: getQuestionPaperImageFromRow(row),
-          year: getQuestionPaperYearFromRow(row) || null,
+          year: paperYear || null,
           createdAt:
             typeof row.created_at === "string" ? row.created_at : null,
         };
@@ -222,7 +134,6 @@ export default function PostQuestionPaper() {
       .filter((paper): paper is QuestionPaperRecord => paper !== null);
 
     setSubjectRecords(mappedSubjects);
-    setChapterRecords(mappedChapters);
     setPapers(mappedPapers);
     setActiveTable(detectedTable);
     setLoadError(papersError);
@@ -244,60 +155,37 @@ export default function PostQuestionPaper() {
     );
   }, [formState.standard, subjectRecords]);
 
-  const filteredChapters = useMemo(() => {
-    if (!selectedSubject) return [];
-
-    const chaptersBySubject = chapterRecords.filter((chapter) => {
-      if (chapter.subjectId) return chapter.subjectId === selectedSubject.id;
-      if (chapter.subjectName) {
-        return (
-          chapter.subjectName.toLowerCase() ===
-          selectedSubject.subjectName.toLowerCase()
-        );
-      }
-      return false;
-    });
-
-    const standardMatched = chaptersBySubject.filter(
-      (chapter) =>
-        !selectedSubject.standard ||
-        !chapter.standard ||
-        chapter.standard === selectedSubject.standard,
-    );
-
-    return standardMatched.length > 0 ? standardMatched : chaptersBySubject;
-  }, [chapterRecords, selectedSubject]);
-
-  const selectedChapter =
-    filteredChapters.find((chapter) => chapter.id === formState.chapterId) ?? null;
-
   const canSubmit =
     formState.subjectId &&
-    formState.chapterId &&
     formState.year.trim() &&
     formState.imageUrl.trim();
 
   const saveQuestionPaper = async () => {
-    if (!canSubmit || !selectedSubject || !selectedChapter) return;
+    if (!canSubmit || !selectedSubject) return;
 
     setSaving(true);
 
     try {
       const imageUrl = formState.imageUrl.trim();
-
-      let insertedRow: Record<string, unknown> | null = null;
-      let detectedTableName = activeTable;
-      let insertError: string | null = null;
       const paperId = crypto.randomUUID();
+      const yearNum = parseInt(formState.year, 10);
+      const parsedYear = Number.isNaN(yearNum) ? formState.year : yearNum;
 
       const payload: Record<string, unknown> = {
         id: paperId,
         subject_id: selectedSubject.id,
-        chapter_id: selectedChapter.id,
-        category: formState.category || null,
-        year: formState.year,
+        year: parsedYear,
         file_url: imageUrl,
       };
+
+      if (formState.standard) {
+        const stdNum = parseInt(formState.standard, 10);
+        payload.standard = Number.isNaN(stdNum) ? formState.standard : stdNum;
+      }
+
+      let insertedRow: Record<string, unknown> | null = null;
+      let detectedTableName = activeTable;
+      let insertError: string | null = null;
 
       const response = await supabase
         .from(questionPaperTableName)
@@ -321,10 +209,8 @@ export default function PostQuestionPaper() {
       setPapers((current) => [
         {
           id: typeof insertedRow.id === "string" ? insertedRow.id : crypto.randomUUID(),
-          title: `${selectedSubject.subjectName} - ${selectedChapter.chapterName}`,
+          title: `${selectedSubject.subjectName} (${formState.year})`,
           subjectName: selectedSubject.subjectName,
-          chapterName: selectedChapter.chapterName,
-          category: getQuestionPaperCategoryFromRow(insertedRow) || null,
           imageUrl: getQuestionPaperImageFromRow(insertedRow) || imageUrl,
           year: getQuestionPaperYearFromRow(insertedRow) || formState.year,
           createdAt:
@@ -407,8 +293,7 @@ export default function PostQuestionPaper() {
                   Post Question Paper
                 </h2>
                 <p className="mt-2 max-w-3xl text-sm text-slate-600">
-                  Select the subject, choose the subject-wise chapter, upload the
-                  question paper image, and save it into Supabase.
+                  Select standard and subject, enter the year, upload the question paper image, and save into Supabase.
                 </p>
               </div>
             </div>
@@ -438,8 +323,7 @@ export default function PostQuestionPaper() {
               Upload Question Paper
             </h3>
             <p className="mt-1 text-sm text-slate-500">
-              Subjects come from the `subjects` table and chapters come from the
-              `chapters` table based on the selected subject.
+              Subjects are loaded from the `subjects` table based on standard.
             </p>
           </div>
           {selectedSubject?.standard ? (
@@ -461,7 +345,6 @@ export default function PostQuestionPaper() {
                   ...current,
                   standard: event.target.value,
                   subjectId: "",
-                  chapterId: "",
                 }))
               }
               className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
@@ -482,7 +365,6 @@ export default function PostQuestionPaper() {
                 setFormState((current) => ({
                   ...current,
                   subjectId: event.target.value,
-                  chapterId: "",
                 }))
               }
               disabled={!formState.standard}
@@ -510,7 +392,8 @@ export default function PostQuestionPaper() {
           <label className="block">
             <span className="text-sm font-semibold text-slate-700">Year</span>
             <input
-              type="date"
+              type="text"
+              placeholder="e.g. 2026"
               value={formState.year}
               onChange={(event) =>
                 setFormState((current) => ({
@@ -520,61 +403,6 @@ export default function PostQuestionPaper() {
               }
               className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
             />
-          </label>
-
-          <label className="block">
-            <span className="text-sm font-semibold text-slate-700">
-              Category
-            </span>
-            <select
-              value={formState.category}
-              onChange={(event) =>
-                setFormState((current) => ({
-                  ...current,
-                  category: event.target.value as QuestionPaperCategory,
-                }))
-              }
-              className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
-            >
-              {categoryOptions.map((option) => (
-                <option key={option.value || "null"} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block">
-            <span className="text-sm font-semibold text-slate-700">
-              Chapter
-            </span>
-            <select
-              value={formState.chapterId}
-              onChange={(event) =>
-                setFormState((current) => ({
-                  ...current,
-                  chapterId: event.target.value,
-                }))
-              }
-              disabled={!selectedSubject}
-              className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-            >
-              <option value="">
-                {selectedSubject ? "Select chapter" : "Select subject first"}
-              </option>
-              {filteredChapters.map((chapter) => (
-                <option key={chapter.id} value={chapter.id}>
-                  {chapter.chapterName}
-                </option>
-              ))}
-            </select>
-            {selectedSubject ? (
-              <p className="mt-2 text-xs text-slate-500">
-                Showing {filteredChapters.length} chapter
-                {filteredChapters.length === 1 ? "" : "s"} for{" "}
-                {selectedSubject.subjectName}.
-              </p>
-            ) : null}
           </label>
 
           <label className="block">
@@ -594,8 +422,7 @@ export default function PostQuestionPaper() {
               className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
             />
             <p className="mt-2 text-xs text-slate-500">
-              Paste the image URL here. Only this URL is stored in
-              `question_paper.file_url`.
+              Paste the image URL here. Only this URL is stored in `question_paper.file_url`.
             </p>
           </label>
         </div>
@@ -694,14 +521,11 @@ export default function PostQuestionPaper() {
                         </button>
                       </div>
                       <p className="mt-1 text-sm text-slate-600">
-                        {paper.subjectName} | {paper.chapterName}
-                      </p>
-                      <p className="mt-1 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                        {paper.category ?? "NULL"}
+                        {paper.subjectName}
                       </p>
                       {paper.year ? (
                         <p className="mt-1 text-xs font-semibold uppercase tracking-[0.18em] text-sky-700">
-                          {paper.year}
+                          Year: {paper.year}
                         </p>
                       ) : null}
                       {paper.createdAt ? (
@@ -744,9 +568,7 @@ export default function PostQuestionPaper() {
 
           <div className="mt-6 rounded-3xl bg-slate-100 p-5">
             <p className="text-base leading-7 text-slate-700">
-              Subject dropdown values are loaded from `subjects`, chapter values
-              are filtered from `chapters`, and the pasted image URL is saved in
-              `question_paper.file_url` for frontend display.
+              Subject dropdown values are loaded from `subjects`, and the pasted image URL is saved directly into `question_paper` with `subject_id`, `standard`, `year`, and `file_url`.
             </p>
           </div>
 
@@ -755,9 +577,9 @@ export default function PostQuestionPaper() {
               Current Selection
             </p>
             <p className="mt-3 text-lg font-semibold text-slate-900">
-              {selectedSubject && selectedChapter
-                ? `${selectedSubject.subjectName} - ${selectedChapter.chapterName}`
-                : "Choose subject and chapter"}
+              {selectedSubject
+                ? `${selectedSubject.subjectName}`
+                : "Choose standard and subject"}
             </p>
           </div>
         </article>

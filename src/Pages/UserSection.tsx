@@ -420,7 +420,7 @@ export default function UserSection() {
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-6">
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
                 {tableColumns
-                  .filter((column) => column !== "password")
+                  .filter((column) => column !== "password" && column !== "password_hash")
                   .map((column) => (
                   <div
                     key={column}

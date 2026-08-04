@@ -8,9 +8,11 @@ import VideoManager from "./VideoManager";
 import AddQuiz from "../AddQuiz";
 import BugReportsView from "../BugReportsView";
 import CreateMeeting from "../CreateMeeting";
+import DiscussionPage from "../DiscussionPage";
 import PostUpdateAndNews from "../PostUpdateAndNews";
 import PostQuestionPaper from "../PostQuestionPaper";
 import UserSection from "../UserSection";
+import RoleSection from "../RoleSection";
 import { supabase } from "../../lib/supabaseClient";
 
 type QuickAction = {
@@ -25,6 +27,7 @@ type QuickAction = {
 };
 
 type AdminDashboardProps = {
+  adminUser: { name: string; role: string };
   onLogout: () => void;
 };
 
@@ -248,6 +251,36 @@ const userSectionItems: UserSectionItem[] = [
     icon: (
       <path
         d="M16 19a4 4 0 0 0-8 0M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7 7a4 4 0 0 0-3-3.87M17 4.13a4 4 0 0 1 0 7.75M5 19a4 4 0 0 1 3-3.87M7 4.13a4 4 0 0 0 0 7.75"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    ),
+  },
+  {
+    id: "role-section",
+    label: "Role section",
+    summary: "Manage and edit user admin/editor roles",
+    icon: (
+      <path
+        d="M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4Z"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    ),
+  },
+  {
+    id: "discussion",
+    label: "Discussion",
+    summary: "Answer user question discussions",
+    icon: (
+      <path
+        d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v5A2.5 2.5 0 0 1 16.5 14H12l-4.5 4v-4A2.5 2.5 0 0 1 5 11.5v-5Zm4 2h6M9 11h4"
         fill="none"
         stroke="currentColor"
         strokeLinecap="round"
@@ -1041,7 +1074,7 @@ function DetailView({ action }: DetailViewProps) {
   );
 }
 
-export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
+export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardProps) {
   const [selectedPage, setSelectedPage] = useState<string>("dashboard");
   const selectedQuickAction =
     quickActions.find((action) => action.id === selectedPage) ?? quickActions[0];
@@ -1073,12 +1106,12 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                 </svg>
               </div>
 
-              <div>
-                <p className="text-[2.1rem] font-bold tracking-tight text-[#1c67f6]">
-                  Admin
+              <div className="min-w-0 flex-1">
+                <p className="text-[1.8rem] font-bold tracking-tight text-[#1c67f6] truncate" title={adminUser.name}>
+                  {adminUser.name}
                 </p>
-                <p className="mt-1 inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">
-                  v1
+                <p className="mt-1 inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  {adminUser.role}
                 </p>
               </div>
             </div>
@@ -1086,12 +1119,12 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
             <div className="mt-6 rounded-2xl bg-slate-100 px-4 py-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <span className="h-3 w-3 rounded-full bg-[#1c67f6]" />
+                  <span className="h-3 w-3 rounded-full bg-emerald-500 animate-pulse" />
                   <p className="text-lg font-semibold text-[#1c67f6]">
-                    Admin Mode
+                    Status
                   </p>
                 </div>
-                <span className="text-sm text-slate-500">Active</span>
+                <span className="text-sm font-medium text-slate-600">Online</span>
               </div>
             </div>
 
@@ -1343,6 +1376,10 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
             <DashboardHome />
           ) : selectedPage === "user-section" ? (
             <UserSection />
+          ) : selectedPage === "role-section" ? (
+            <RoleSection />
+          ) : selectedPage === "discussion" ? (
+            <DiscussionPage />
           ) : selectedPage === "bug-reports" ? (
             <BugReportsView action={selectedQuickAction} />
           ) : selectedPage === "question-paper" ? (
