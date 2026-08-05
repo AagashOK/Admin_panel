@@ -23,7 +23,8 @@ const questionCategoryValues = [
   "Answer in Briefly",
   "Answer in Sentences",
   "Long Answer Questions",
-   
+  "Answer in One or Two Words",
+  "Answer in Very Briefly",
 ] as const;
 type QuestionCategory = "" | (typeof questionCategoryValues)[number];
 
