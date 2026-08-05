@@ -20,7 +20,9 @@ const questionCategoryValues = [
   "Answer in Paragraph",
   "Distinguish Between",
   "Give Reasons",
-  "Answer in Briefly"
+  "Answer in Briefly",
+  "Answer in Sentences",
+  "Long Answer Questions",
    
 ] as const;
 type QuestionCategory = "" | (typeof questionCategoryValues)[number];
@@ -530,31 +532,17 @@ export default function QuestionManager() {
     };
 
     if (editingQuestionId) {
-      const { data, error } = await supabase
+      const { error } = await supabase
         .from("questions")
         .update({
           ...questionPayload,
           updated_at: new Date().toISOString(),
         })
-        .select("id, question, mode, category")
         .eq("id", editingQuestionId);
 
       if (error) {
         console.error("Supabase questions update error:", error);
         setFormMessage(error.message || "Unable to update question.");
-        setIsSubmitting(false);
-        return;
-      }
-
-      const updatedQuestion = data?.[0];
-      if (
-        !updatedQuestion ||
-        !updatedQuestion.question ||
-        !updatedQuestion.mode
-      ) {
-        setFormMessage(
-          "Question was sent to Supabase, but the database returned empty values. Please check the questions table triggers or schema.",
-        );
         setIsSubmitting(false);
         return;
       }
