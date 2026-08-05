@@ -27,7 +27,7 @@ const questionCategoryValues = [
   "Answer in Very Briefly",
   "Unit Exercise",
   "Value Based Questions",
-  
+  "Answer the Following in Few Sentences"
 ] as const;
 type QuestionCategory = "" | (typeof questionCategoryValues)[number];
 
