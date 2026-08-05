@@ -29,6 +29,7 @@ const questionCategoryValues = [
   "Value Based Questions",
   "Answer the Following in Few Sentences",
   "Give Reasons of the Following Statements",
+  "Assertion and Reasoning,"
 ] as const;
 type QuestionCategory = "" | (typeof questionCategoryValues)[number];
 
