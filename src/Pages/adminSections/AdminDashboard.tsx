@@ -9,6 +9,7 @@ import AddQuiz from "../AddQuiz";
 import BugReportsView from "../BugReportsView";
 import CreateMeeting from "../CreateMeeting";
 import DiscussionPage from "../DiscussionPage";
+import FeedbackPage from "../FeedbackPage";
 import PostUpdateAndNews from "../PostUpdateAndNews";
 import PostQuestionPaper from "../PostQuestionPaper";
 
@@ -119,6 +120,21 @@ const userSectionItems: UserSectionItem[] = [
     icon: (
       <path
         d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v5A2.5 2.5 0 0 1 16.5 14H12l-4.5 4v-4A2.5 2.5 0 0 1 5 11.5v-5Zm4 2h6M9 11h4"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    ),
+  },
+  {
+    id: "feedback",
+    label: "Feedback",
+    summary: "Review user feedback & ratings",
+    icon: (
+      <path
+        d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
         fill="none"
         stroke="currentColor"
         strokeLinecap="round"
@@ -662,6 +678,8 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
         <main className="min-w-0 flex-1 lg:h-full lg:overflow-y-auto lg:pr-2">
           {selectedPage === "discussion" ? (
             <DiscussionPage />
+          ) : selectedPage === "feedback" ? (
+            <FeedbackPage />
           ) : selectedPage === "bug-reports" ? (
             <BugReportsView action={selectedQuickAction} />
           ) : selectedPage === "question-paper" ? (

@@ -168,11 +168,23 @@ export default function BugReportsView({ action }: BugReportsViewProps) {
     const dbStatusValue = status === "In Progress" ? "In_Progress" : "Resolved";
 
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("bugs")
         .update({ status: dbStatusValue })
         .eq("id", bugId)
         .select("id,status");
+
+      if (error) {
+        // Retry with space format if enum uses "In Progress"
+        const retryResult = await supabase
+          .from("bugs")
+          .update({ status: status })
+          .eq("id", bugId)
+          .select("id,status");
+        
+        data = retryResult.data;
+        error = retryResult.error;
+      }
 
       if (error) {
         alert(`Failed to update bug status: ${error.message}`);
@@ -180,7 +192,7 @@ export default function BugReportsView({ action }: BugReportsViewProps) {
       }
 
       if (!data || data.length === 0) {
-        alert("Status was not updated in database. Please check bug row id mapping.");
+        alert("Status was not updated in database. Please check RLS update policy.");
         return;
       }
 

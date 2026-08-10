@@ -35,8 +35,7 @@ type NoteRow = {
   id: string;
   question_id: string | null;
   answer_type: string | null;
-  note_url: string | null;
-  path: string | null;
+  storage_path: string | null;
   created_at: string | null;
   updated_at: string | null;
 };
@@ -47,8 +46,7 @@ type NoteForm = {
   chapterId: string;
   questionId: string;
   answerType: string;
-  noteUrl: string;
-  pathUrl: string;
+  bucketUrl: string;
 };
 
 type EnrichedNoteRow = NoteRow & {
@@ -185,8 +183,7 @@ const getInitialForm = (
     chapterId: selectedChapterId,
     questionId: matchingQuestions[0]?.id ?? "",
     answerType: "",
-    noteUrl: "",
-    pathUrl: "",
+    bucketUrl: "",
   };
 };
 
@@ -328,8 +325,7 @@ export default function NotesManager() {
       if (!normalizedSearch) return true;
 
       return (
-        (note.note_url ?? "").toLowerCase().includes(normalizedSearch) ||
-        (note.path ?? "").toLowerCase().includes(normalizedSearch) ||
+        (note.storage_path ?? "").toLowerCase().includes(normalizedSearch) ||
         getQuestionText(note.question).toLowerCase().includes(normalizedSearch) ||
         (note.question?.id ?? "").toLowerCase().includes(normalizedSearch) ||
         noteChapter.name.toLowerCase().includes(normalizedSearch) ||
@@ -428,9 +424,7 @@ export default function NotesManager() {
   const fetchNotes = async () => {
     const { data, error } = await supabase
       .from("admin_notes")
-      .select(
-        "id, question_id, answer_type, note_url, path, created_at, updated_at",
-      )
+      .select("*")
       .order("created_at", { ascending: true });
 
     if (error) {
@@ -538,10 +532,9 @@ export default function NotesManager() {
               question.standard === mapUiStandardToDb(nextStandard) &&
               question.subject_id === nextSubjectId &&
               question.chapter_id === (nextChapters[0]?.id ?? ""),
-        )?.id ?? "",
+          )?.id ?? "",
         answerType: form.answerType,
-        noteUrl: form.noteUrl,
-        pathUrl: form.pathUrl,
+        bucketUrl: form.bucketUrl,
       });
       return;
     }
@@ -588,8 +581,7 @@ export default function NotesManager() {
       setForm((current) => ({
         ...current,
         answerType: value as string,
-        noteUrl: value ? current.noteUrl : "",
-        pathUrl: value ? current.pathUrl : "",
+        bucketUrl: value ? current.bucketUrl : "",
       }));
       return;
     }
@@ -598,18 +590,17 @@ export default function NotesManager() {
   };
 
   const handleSaveNote = async () => {
-    const trimmedNoteUrl = form.noteUrl.trim();
-    const trimmedPathUrl = form.pathUrl.trim();
+    const trimmedBucketUrl = form.bucketUrl.trim();
 
     if (
       !form.subjectId ||
       !form.chapterId ||
       !form.questionId ||
       !form.answerType ||
-      !trimmedNoteUrl
+      !trimmedBucketUrl
     ) {
       setFormMessage(
-        "Please select subject, chapter, question, answer type, and enter the note URL.",
+        "Please select subject, chapter, question, answer type, and enter the bucket URL.",
       );
       return;
     }
@@ -634,14 +625,11 @@ export default function NotesManager() {
           .update({
             question_id: form.questionId,
             answer_type: form.answerType,
-            note_url: trimmedNoteUrl,
-            path: trimmedPathUrl || null,
+            storage_path: trimmedBucketUrl,
             updated_at: new Date().toISOString(),
           })
           .eq("id", editingNoteId)
-          .select(
-            "id, question_id, answer_type, note_url, path, created_at, updated_at",
-          )
+          .select("*")
           .single();
 
         if (error) {
@@ -663,12 +651,9 @@ export default function NotesManager() {
           .insert({
             question_id: form.questionId,
             answer_type: form.answerType,
-            note_url: trimmedNoteUrl,
-            path: trimmedPathUrl || null,
+            storage_path: trimmedBucketUrl,
           })
-          .select(
-            "id, question_id, answer_type, note_url, path, created_at, updated_at",
-          )
+          .select("*")
           .single();
 
         if (error) {
@@ -719,8 +704,7 @@ export default function NotesManager() {
       chapterId: note.question.chapter_id,
       questionId: note.question_id ?? "",
       answerType: note.answer_type ?? "",
-      noteUrl: note.note_url ?? "",
-      pathUrl: note.path ?? "",
+      bucketUrl: note.storage_path ?? "",
     });
     setEditingNoteId(note.id);
     setFormMessage("");
@@ -881,7 +865,7 @@ export default function NotesManager() {
                   type="text"
                   value={searchTerm}
                   onChange={(event) => setSearchTerm(event.target.value)}
-                  placeholder="Search by note URL, path, or chapter..."
+                  placeholder="Search by bucket URL, question, or chapter..."
                   className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-12 pr-4 text-sm text-slate-700 outline-none transition focus:border-sky-300"
                 />
               </label>
@@ -910,10 +894,7 @@ export default function NotesManager() {
                       Question
                     </th>
                     <th className="sticky top-0 z-20 bg-[#f8fbff] px-6 py-4">
-                      Note URL
-                    </th>
-                    <th className="sticky top-0 z-20 bg-[#f8fbff] px-6 py-4">
-                      Path URL
+                      Bucket URL
                     </th>
                     <th className="sticky top-0 z-20 bg-[#f8fbff] w-[140px] px-4 py-4">
                       Updated
@@ -926,7 +907,7 @@ export default function NotesManager() {
                 <tbody>
                   {isLoading ? (
                     <tr>
-                      <td colSpan={6} className="px-6 py-14 text-center">
+                      <td colSpan={5} className="px-6 py-14 text-center">
                         <p className="text-xl font-semibold text-slate-800">
                           Loading notes...
                         </p>
@@ -937,7 +918,7 @@ export default function NotesManager() {
                     </tr>
                   ) : filteredNotes.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-6 py-14 text-center">
+                      <td colSpan={5} className="px-6 py-14 text-center">
                         <p className="text-xl font-semibold text-slate-800">
                           No notes found.
                         </p>
@@ -950,7 +931,7 @@ export default function NotesManager() {
                     groupedNotes.map((group) => (
                       <Fragment key={group.chapterId}>
                         <tr className="border-t border-slate-100 bg-[#f8fbff]">
-                          <td colSpan={6} className="px-4 py-4">
+                          <td colSpan={5} className="px-4 py-4">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div className="flex flex-wrap items-center gap-3">
                                 <span className="rounded-full bg-[#dceaff] px-3 py-1 text-xs font-bold uppercase tracking-[0.2em] text-[#2d63ea]">
@@ -986,19 +967,9 @@ export default function NotesManager() {
                                   "No Question Selected"}
                               </p>
                             </td>
-                            <td className="min-w-[420px] max-w-[560px] px-6 py-4 align-top">
-                              <a
-                                href={note.note_url ?? "#"}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="block truncate font-medium text-sky-700 underline decoration-sky-300 underline-offset-4"
-                              >
-                                {note.note_url ?? "-"}
-                              </a>
-                            </td>
-                            <td className="min-w-[320px] max-w-[480px] px-6 py-4 align-top">
-                              <p className="truncate font-medium text-slate-700">
-                                {note.path ?? "-"}
+                            <td className="min-w-[420px] max-w-[600px] px-6 py-4 align-top">
+                              <p className="block truncate font-medium text-slate-700">
+                                {note.storage_path ?? "-"}
                               </p>
                             </td>
                             <td className="px-4 py-4 align-top font-medium text-slate-500">
@@ -1012,7 +983,7 @@ export default function NotesManager() {
                                   type="button"
                                   onClick={() => handleEditNote(note.id)}
                                   className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-200 bg-sky-50 text-sky-600 transition hover:bg-sky-100"
-                                  aria-label={`Edit note ${note.note_url ?? ""}`}
+                                  aria-label={`Edit note ${note.storage_path ?? ""}`}
                                 >
                                   <svg
                                     viewBox="0 0 24 24"
@@ -1032,7 +1003,7 @@ export default function NotesManager() {
                                   type="button"
                                   onClick={() => void handleDeleteNote(note.id)}
                                   className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-500 transition hover:bg-rose-100"
-                                  aria-label={`Delete note ${note.note_url ?? ""}`}
+                                  aria-label={`Delete note ${note.storage_path ?? ""}`}
                                 >
                                   <svg
                                     viewBox="0 0 24 24"
@@ -1213,37 +1184,17 @@ export default function NotesManager() {
 
                 <label className="block md:col-span-2">
                   <span className="mb-2 block text-sm font-semibold text-slate-700">
-                    Note URL
+                    Bucket URL
                   </span>
                   <input
                     type="url"
-                    value={form.noteUrl}
+                    value={form.bucketUrl}
                     onChange={(event) =>
-                      handleFormChange("noteUrl", event.target.value)
+                      handleFormChange("bucketUrl", event.target.value)
                     }
                     placeholder={
                       form.answerType
-                        ? "Enter note URL"
-                        : "Select answer type first"
-                    }
-                    disabled={!form.answerType}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-700 outline-none transition focus:border-sky-300 focus:bg-white disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
-                  />
-                </label>
-
-                <label className="block md:col-span-2">
-                  <span className="mb-2 block text-sm font-semibold text-slate-700">
-                    Path URL
-                  </span>
-                  <input
-                    type="text"
-                    value={form.pathUrl}
-                    onChange={(event) =>
-                      handleFormChange("pathUrl", event.target.value)
-                    }
-                    placeholder={
-                      form.answerType
-                        ? "Enter path URL"
+                        ? "Enter bucket URL"
                         : "Select answer type first"
                     }
                     disabled={!form.answerType}
