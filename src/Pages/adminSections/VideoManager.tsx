@@ -205,24 +205,181 @@ const parseYouTubeDurationToSeconds = (value: string) => {
   return hours * 3600 + minutes * 60 + seconds;
 };
 
-const convertSecondsToDisplayMinutes = (value: number | null) => {
-  if (value === null || value < 0) return "";
-  return (value / 60).toFixed(2);
+const loadYouTubeIframeApi = (): Promise<void> => {
+  return new Promise((resolve) => {
+    if ((globalThis as any).YT && (globalThis as any).YT.Player) {
+      resolve();
+      return;
+    }
+
+    const existingScript = document.getElementById("youtube-iframe-api-script");
+    if (!existingScript) {
+      const script = document.createElement("script");
+      script.id = "youtube-iframe-api-script";
+      script.src = "https://www.youtube.com/iframe_api";
+      document.body.appendChild(script);
+    }
+
+    const previousCallback = (globalThis as any).onYouTubeIframeAPIReady;
+    (globalThis as any).onYouTubeIframeAPIReady = () => {
+      if (typeof previousCallback === "function") {
+        previousCallback();
+      }
+      resolve();
+    };
+
+    globalThis.setTimeout(() => {
+      if ((globalThis as any).YT && (globalThis as any).YT.Player) {
+        resolve();
+      }
+    }, 1500);
+  });
 };
 
-const convertMinutesToSeconds = (value: string) => {
-  const trimmedValue = value.trim();
-  if (!trimmedValue) return null;
+const fetchYouTubeDurationViaIframe = (
+  videoId: string,
+): Promise<number | null> => {
+  return new Promise((resolve) => {
+    void (async () => {
+      try {
+        await loadYouTubeIframeApi();
 
-  const parsedValue = Number(trimmedValue);
-  if (!Number.isFinite(parsedValue) || parsedValue < 0) return null;
+        const YT = (globalThis as any).YT;
+        if (!YT || !YT.Player) {
+          resolve(null);
+          return;
+        }
 
-  return Math.round(parsedValue * 60);
+        const container = document.createElement("div");
+        container.style.position = "absolute";
+        container.style.top = "-9999px";
+        container.style.left = "-9999px";
+        container.style.width = "1px";
+        container.style.height = "1px";
+        container.style.opacity = "0";
+        container.style.pointerEvents = "none";
+
+        const divId = `yt-player-temp-${Date.now()}`;
+        container.id = divId;
+        document.body.appendChild(container);
+
+        let player: any = null;
+        let hasResolved = false;
+
+        const cleanup = () => {
+          if (hasResolved) return;
+          hasResolved = true;
+          try {
+            if (player && typeof player.destroy === "function") {
+              player.destroy();
+            }
+          } catch {
+            // Ignore cleanup errors
+          }
+          if (container.parentNode) {
+            container.parentNode.removeChild(container);
+          }
+        };
+
+        const timer = globalThis.setTimeout(() => {
+          cleanup();
+          resolve(null);
+        }, 4000);
+
+        player = new YT.Player(divId, {
+          videoId,
+          playerVars: { autoplay: 0, controls: 0 },
+          events: {
+            onReady: (event: any) => {
+              try {
+                const duration = Math.round(
+                  Number(event.target.getDuration() ?? 0),
+                );
+                clearTimeout(timer);
+                cleanup();
+                resolve(duration > 0 ? duration : null);
+              } catch {
+                clearTimeout(timer);
+                cleanup();
+                resolve(null);
+              }
+            },
+            onError: () => {
+              clearTimeout(timer);
+              cleanup();
+              resolve(null);
+            },
+          },
+        });
+      } catch {
+        resolve(null);
+      }
+    })();
+  });
 };
 
-const formatDurationDisplay = (value: number | null) => {
-  if (value === null || value < 0) return "-";
-  return `${convertSecondsToDisplayMinutes(value)} min (${value} sec)`;
+const parseInputToSeconds = (value: string): number | null => {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  if (/^\d+(?::\d{1,2})+$/.test(trimmed)) {
+    const parts = trimmed.split(":").map(Number);
+    if (parts.some((p) => Number.isNaN(p))) return null;
+    if (parts.length === 2) {
+      return parts[0] * 60 + parts[1];
+    }
+    if (parts.length === 3) {
+      return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    }
+  }
+
+  const secMatch = trimmed.match(/^(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)$/i);
+  if (secMatch) {
+    const sec = Number(secMatch[1]);
+    return Number.isFinite(sec) && sec >= 0 ? Math.round(sec) : null;
+  }
+
+  const minMatch = trimmed.match(/^(\d+(?:\.\d+)?)\s*(?:m|min|minutes)$/i);
+  if (minMatch) {
+    const min = Number(minMatch[1]);
+    return Number.isFinite(min) && min >= 0 ? Math.round(min * 60) : null;
+  }
+
+  const num = Number(trimmed);
+  if (Number.isFinite(num) && num >= 0) {
+    if (Number.isInteger(num) && num > 30) {
+      return num;
+    }
+    return Math.round(num * 60);
+  }
+
+  return null;
+};
+
+const formatTimeSpan = (seconds: number | null): string => {
+  if (seconds === null || seconds < 0) return "";
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  if (mins === 0) return `${secs}s`;
+  if (secs === 0) return `${mins}m`;
+  return `${mins}m ${secs}s`;
+};
+
+const formatSecondsToInput = (seconds: number | null): string => {
+  if (seconds === null || seconds < 0) return "";
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  if (secs === 0) return String(mins);
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+};
+
+const formatDurationDisplay = (seconds: number | null): string => {
+  if (seconds === null || seconds < 0) return "-";
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  if (mins === 0) return `${secs}s`;
+  if (secs === 0) return `${mins}m (${seconds}s)`;
+  return `${mins}m ${secs}s (${seconds}s)`;
 };
 
 const getQuestionText = (question: QuestionRow | null | undefined) => {
@@ -347,7 +504,7 @@ export default function VideoManager() {
     return lookup;
   }, [questions]);
   const formDurationSeconds = useMemo(
-    () => convertMinutesToSeconds(form.durationMinutes),
+    () => parseInputToSeconds(form.durationMinutes),
     [form.durationMinutes],
   );
 
@@ -695,22 +852,35 @@ export default function VideoManager() {
 
   const fetchYouTubeDurationSeconds = async (videoUrl: string) => {
     const videoId = extractYouTubeVideoId(videoUrl);
-    if (!videoId || !youtubeApiKey) return null;
+    if (!videoId) return null;
 
-    const response = await fetch(
-      `https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(youtubeApiKey)}`,
-    );
-
-    const payload = (await response.json()) as YouTubeVideosApiResponse;
-
-    if (!response.ok) {
-      throw new Error(
-        payload.error?.message || "Unable to fetch YouTube duration.",
-      );
+    try {
+      const iframeDuration = await fetchYouTubeDurationViaIframe(videoId);
+      if (iframeDuration !== null && iframeDuration > 0) {
+        return iframeDuration;
+      }
+    } catch {
+      // Fallback if iframe player API fails
     }
 
-    const duration = payload.items?.[0]?.contentDetails?.duration ?? "";
-    return parseYouTubeDurationToSeconds(duration);
+    if (youtubeApiKey) {
+      try {
+        const response = await fetch(
+          `https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(youtubeApiKey)}`,
+        );
+
+        const payload = (await response.json()) as YouTubeVideosApiResponse;
+
+        if (response.ok) {
+          const duration = payload.items?.[0]?.contentDetails?.duration ?? "";
+          return parseYouTubeDurationToSeconds(duration);
+        }
+      } catch {
+        return null;
+      }
+    }
+
+    return null;
   };
 
   const syncDurationFromVideoUrl = async (
@@ -721,7 +891,7 @@ export default function VideoManager() {
     if (!trimmedVideoUrl) return null;
 
     const videoId = extractYouTubeVideoId(trimmedVideoUrl);
-    if (!videoId || !youtubeApiKey) return null;
+    if (!videoId) return null;
 
     setIsFetchingDuration(true);
 
@@ -738,7 +908,7 @@ export default function VideoManager() {
         current.videoUrl.trim() === trimmedVideoUrl
           ? {
               ...current,
-              durationMinutes: convertSecondsToDisplayMinutes(seconds),
+              durationMinutes: formatSecondsToInput(seconds),
             }
           : current,
       );
@@ -760,11 +930,7 @@ export default function VideoManager() {
     if (!isModalOpen) return;
 
     const trimmedVideoUrl = form.videoUrl.trim();
-    if (
-      !trimmedVideoUrl ||
-      !extractYouTubeVideoId(trimmedVideoUrl) ||
-      !youtubeApiKey
-    ) {
+    if (!trimmedVideoUrl || !extractYouTubeVideoId(trimmedVideoUrl)) {
       return;
     }
 
@@ -799,17 +965,22 @@ export default function VideoManager() {
       return;
     }
 
-    let durationSeconds = convertMinutesToSeconds(form.durationMinutes);
-    const syncedDurationSeconds = await syncDurationFromVideoUrl(
-      trimmedVideoUrl,
-      false,
-    );
-    if (syncedDurationSeconds !== null) {
-      durationSeconds = syncedDurationSeconds;
+    let durationSeconds = parseInputToSeconds(form.durationMinutes);
+
+    if (durationSeconds === null && trimmedVideoUrl && youtubeApiKey) {
+      const syncedDurationSeconds = await syncDurationFromVideoUrl(
+        trimmedVideoUrl,
+        false,
+      );
+      if (syncedDurationSeconds !== null) {
+        durationSeconds = syncedDurationSeconds;
+      }
     }
 
     if (form.durationMinutes.trim() && durationSeconds === null) {
-      setFormMessage("Duration must be a valid non-negative minute value.");
+      setFormMessage(
+        "Duration must be a valid number or time format (e.g. 5.5 or 5:30).",
+      );
       return;
     }
 
@@ -927,7 +1098,7 @@ export default function VideoManager() {
       chapterId: question.chapter_id,
       questionId: question.id,
       videoUrl: video.video_url ?? "",
-      durationMinutes: convertSecondsToDisplayMinutes(video.duration_seconds),
+      durationMinutes: formatSecondsToInput(video.duration_seconds),
     });
     setEditingVideoId(video.id);
     setFormMessage("");
@@ -1523,16 +1694,43 @@ export default function VideoManager() {
                 </label>
 
                 <label className="block">
-                  <span className="mb-2 block text-sm font-semibold text-slate-700">
-                    Duration In Minutes
-                  </span>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-sm font-semibold text-slate-700">
+                      Duration (Minutes or MM:SS)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void syncDurationFromVideoUrl(form.videoUrl, true)
+                      }
+                      disabled={isFetchingDuration || !form.videoUrl.trim()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-semibold text-[#2d63ea] transition hover:bg-sky-100 disabled:opacity-50"
+                    >
+                      <svg
+                        className="h-3.5 w-3.5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      >
+                        <path
+                          d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      {isFetchingDuration ? "Fetching..." : "Auto Fetch"}
+                    </button>
+                  </div>
                   <input
                     type="text"
                     value={form.durationMinutes}
-                    readOnly
-                    placeholder="Auto calculated"
+                    onChange={(event) =>
+                      handleFormChange("durationMinutes", event.target.value)
+                    }
+                    placeholder="e.g. 5.5 or 5:30"
                     disabled={isFetchingDuration}
-                    className="w-full cursor-not-allowed rounded-2xl border border-slate-200 bg-slate-100 px-4 py-3 text-base text-slate-700 outline-none"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-700 outline-none transition focus:border-sky-300 focus:bg-white disabled:opacity-60"
                   />
                   {isFetchingDuration ? (
                     <p className="mt-2 text-xs text-sky-600">
@@ -1540,10 +1738,9 @@ export default function VideoManager() {
                     </p>
                   ) : (
                     <p className="mt-2 text-xs text-slate-500">
-                      This value is calculated automatically from the video URL.
                       {formDurationSeconds !== null
-                        ? ` Exact duration: ${formDurationSeconds} sec.`
-                        : ""}
+                        ? `Will store ${formDurationSeconds} seconds (${formatTimeSpan(formDurationSeconds)}) in database.`
+                        : "Auto-fetches on paste, or enter manually."}
                     </p>
                   )}
                 </label>
