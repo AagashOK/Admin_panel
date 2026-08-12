@@ -72,18 +72,15 @@ const defaultDistricts = [
 ];
 
 const defaultExamTypes = [
-  "First Mid Term",
-  "Second Mid Term",
-  "Third Mid Term",
-  "Quarterly Exam",
-  "Half Yearly Exam",
-  "First Revision Test",
-  "Second Revision Test",
-  "Revision Test 3",
-  "Model Exam",
   "Public Exam",
-  "Annual Exam",
-  "Unit Test",
+  "First Mid Term",
+  "Quarterly",
+  "Half Yearly",
+  "Second Mid Term",
+  "Revision Test 1",
+  "Revision Test 2",
+  "Revision Test 3",
+  "Revision Test 4",
 ];
 
 const getTextValue = (value: unknown): string => {
@@ -144,8 +141,6 @@ const newFormState = (): FormState => ({
 
 export default function PostQuestionPaper() {
   const [formState, setFormState] = useState<FormState>(newFormState);
-  const [isCustomDistrict, setIsCustomDistrict] = useState(false);
-  const [isCustomExamType, setIsCustomExamType] = useState(false);
   const [subjectRecords, setSubjectRecords] = useState<SubjectRecord[]>([]);
   const [papers, setPapers] = useState<QuestionPaperRecord[]>([]);
   const [saving, setSaving] = useState(false);
@@ -261,7 +256,7 @@ export default function PostQuestionPaper() {
     return merged.sort((a, b) => {
       const numA = parseInt(a, 10);
       const numB = parseInt(b, 10);
-      if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
+      if (!Number.isNaN(numA) && !Number.isNaN(numB)) return numA - numB;
       return a.localeCompare(b);
     });
   }, [subjectRecords, papers]);
@@ -275,9 +270,10 @@ export default function PostQuestionPaper() {
   }, [papers]);
 
   const examTypeOptions = useMemo(() => {
+    const validEnums = new Set(defaultExamTypes);
     const fromDb = papers
       .map((p) => p.examType)
-      .filter((e): e is string => Boolean(e));
+      .filter((e): e is string => Boolean(e) && validEnums.has(e));
     const merged = Array.from(new Set([...defaultExamTypes, ...fromDb]));
     return merged;
   }, [papers]);
@@ -298,7 +294,9 @@ export default function PostQuestionPaper() {
         if (savedUserStr) {
           const parsedUser = JSON.parse(savedUserStr);
           if (parsedUser?.name && parsedUser?.role) {
-            const client = supabase as any;
+            const client = supabase as unknown as {
+              rest?: { headers?: Record<string, string> };
+            };
             if (client?.rest) {
               client.rest.headers = {
                 ...client.rest.headers,
@@ -428,8 +426,6 @@ export default function PostQuestionPaper() {
       ]);
 
       setFormState(newFormState());
-      setIsCustomDistrict(false);
-      setIsCustomExamType(false);
       loadPageData();
       alert("Question paper uploaded successfully.");
     } catch (error) {
@@ -620,98 +616,46 @@ export default function PostQuestionPaper() {
             <span className="text-sm font-semibold text-slate-700">
               District
             </span>
-            <div className="mt-2 space-y-2">
-              <select
-                value={
-                  isCustomDistrict
-                    ? "__custom__"
-                    : formState.district
-                }
-                onChange={(event) => {
-                  const val = event.target.value;
-                  if (val === "__custom__") {
-                    setIsCustomDistrict(true);
-                    setFormState((current) => ({ ...current, district: "" }));
-                  } else {
-                    setIsCustomDistrict(false);
-                    setFormState((current) => ({ ...current, district: val }));
-                  }
-                }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
-              >
-                <option value="">Select district (optional)</option>
-                {districtOptions.map((dist) => (
-                  <option key={dist} value={dist}>
-                    {dist}
-                  </option>
-                ))}
-                <option value="__custom__">+ Enter custom district...</option>
-              </select>
-
-              {isCustomDistrict ? (
-                <input
-                  type="text"
-                  placeholder="Type district name (e.g. Salem)"
-                  value={formState.district}
-                  onChange={(event) =>
-                    setFormState((current) => ({
-                      ...current,
-                      district: event.target.value,
-                    }))
-                  }
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-400"
-                />
-              ) : null}
-            </div>
+            <select
+              value={formState.district}
+              onChange={(event) =>
+                setFormState((current) => ({
+                  ...current,
+                  district: event.target.value,
+                }))
+              }
+              className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
+            >
+              <option value="">Select district (optional)</option>
+              {districtOptions.map((dist) => (
+                <option key={dist} value={dist}>
+                  {dist}
+                </option>
+              ))}
+            </select>
           </label>
 
           <label className="block">
             <span className="text-sm font-semibold text-slate-700">
               Exam Type
             </span>
-            <div className="mt-2 space-y-2">
-              <select
-                value={
-                  isCustomExamType
-                    ? "__custom__"
-                    : formState.examType
-                }
-                onChange={(event) => {
-                  const val = event.target.value;
-                  if (val === "__custom__") {
-                    setIsCustomExamType(true);
-                    setFormState((current) => ({ ...current, examType: "" }));
-                  } else {
-                    setIsCustomExamType(false);
-                    setFormState((current) => ({ ...current, examType: val }));
-                  }
-                }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
-              >
-                <option value="">Select exam type (optional)</option>
-                {examTypeOptions.map((exam) => (
-                  <option key={exam} value={exam}>
-                    {exam}
-                  </option>
-                ))}
-                <option value="__custom__">+ Enter custom exam type...</option>
-              </select>
-
-              {isCustomExamType ? (
-                <input
-                  type="text"
-                  placeholder="Type exam type (e.g. First Mid Term)"
-                  value={formState.examType}
-                  onChange={(event) =>
-                    setFormState((current) => ({
-                      ...current,
-                      examType: event.target.value,
-                    }))
-                  }
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-400"
-                />
-              ) : null}
-            </div>
+            <select
+              value={formState.examType}
+              onChange={(event) =>
+                setFormState((current) => ({
+                  ...current,
+                  examType: event.target.value,
+                }))
+              }
+              className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
+            >
+              <option value="">Select exam type (optional)</option>
+              {examTypeOptions.map((exam) => (
+                <option key={exam} value={exam}>
+                  {exam}
+                </option>
+              ))}
+            </select>
           </label>
 
           <label className="block lg:col-span-3 md:col-span-2">
@@ -766,8 +710,6 @@ export default function PostQuestionPaper() {
             type="button"
             onClick={() => {
               setFormState(newFormState());
-              setIsCustomDistrict(false);
-              setIsCustomExamType(false);
             }}
             className="rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-sky-200 hover:text-sky-700"
           >
