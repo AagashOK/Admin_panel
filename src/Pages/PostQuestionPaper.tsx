@@ -273,7 +273,7 @@ export default function PostQuestionPaper() {
     const validEnums = new Set(defaultExamTypes);
     const fromDb = papers
       .map((p) => p.examType)
-      .filter((e): e is string => Boolean(e) && validEnums.has(e));
+      .filter((e): e is string => typeof e === "string" && validEnums.has(e));
     const merged = Array.from(new Set([...defaultExamTypes, ...fromDb]));
     return merged;
   }, [papers]);
