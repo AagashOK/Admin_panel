@@ -509,6 +509,25 @@ export default function AddQuiz() {
     }
 
     setLoading(true);
+
+    try {
+      const savedUserStr = localStorage.getItem("admin_user");
+      if (savedUserStr) {
+        const parsedUser = JSON.parse(savedUserStr);
+        if (parsedUser?.name && parsedUser?.role) {
+          const client = supabase as any;
+          if (client?.rest) {
+            client.rest.headers = {
+              ...client.rest.headers,
+              "x-admin-username": parsedUser.name,
+              "x-admin-role": parsedUser.role,
+            };
+          }
+        }
+      }
+    } catch {
+      // Ignore header restore error
+    }
     let subjectId =
       subjectRecords.find(
         (subject) =>
@@ -826,8 +845,29 @@ export default function AddQuiz() {
     if (!selectedQuiz || !canSaveQuestion) return;
     setLoading(true);
 
+    try {
+      const savedUserStr = localStorage.getItem("admin_user");
+      if (savedUserStr) {
+        const parsedUser = JSON.parse(savedUserStr);
+        if (parsedUser?.name && parsedUser?.role) {
+          const client = supabase as any;
+          if (client?.rest) {
+            client.rest.headers = {
+              ...client.rest.headers,
+              "x-admin-username": parsedUser.name,
+              "x-admin-role": parsedUser.role,
+            };
+          }
+        }
+      }
+    } catch {
+      // Ignore header restore error
+    }
+
+    const correctChar = String.fromCharCode(65 + questionDraft.correctAnswerIndex); // 'A', 'B', 'C', or 'D'
+
     if (editingQuestionId !== null) {
-      // UPDATE existing question in Supabase with schema-safe fallbacks
+      // UPDATE existing question in Supabase
       const updatePayloads: Record<string, unknown>[] = [
         {
           quizzes_id: selectedQuiz.id,
@@ -836,34 +876,16 @@ export default function AddQuiz() {
           option_b: questionDraft.options[1],
           option_c: questionDraft.options[2],
           option_d: questionDraft.options[3],
-          correct_option: String.fromCharCode(65 + questionDraft.correctAnswerIndex),
+          correct_option: correctChar,
         },
         {
           quiz_id: selectedQuiz.id,
-          chapter_id: selectedQuiz.chapterId ?? null,
-          question_title: questionDraft.questionTitle,
-          options: questionDraft.options,
-          correct_answer_index: questionDraft.correctAnswerIndex,
-        },
-        {
-          quizzes_id: selectedQuiz.id,
-          chapter_id: selectedQuiz.chapterId ?? null,
           question: questionDraft.questionTitle,
           option_a: questionDraft.options[0],
           option_b: questionDraft.options[1],
           option_c: questionDraft.options[2],
           option_d: questionDraft.options[3],
-          correct_option: String.fromCharCode(65 + questionDraft.correctAnswerIndex),
-        },
-        {
-          quizzes_id: selectedQuiz.id,
-          chapter_id: selectedQuiz.chapterId ?? null,
-          question: questionDraft.questionTitle,
-          option_a: questionDraft.options[0],
-          option_b: questionDraft.options[1],
-          option_c: questionDraft.options[2],
-          option_d: questionDraft.options[3],
-          answer: questionDraft.options[questionDraft.correctAnswerIndex] ?? "",
+          correct_option: correctChar,
         },
       ];
 
@@ -889,14 +911,10 @@ export default function AddQuiz() {
 
       if (!updated) {
         console.error("Update question error:", updateError?.message);
-        const { data: sampleData } = await supabase.from("quiz_questions").select("*").limit(1);
-        const columns = sampleData && sampleData.length > 0 ? Object.keys(sampleData[0]).join(", ") : "unknown";
-        alert("❌ Failed to update question.\n\nErrors:\n" + errors.join("\n") + "\n\nActual database columns in 'quiz_questions': " + columns);
+        alert("❌ Failed to update question.\n\nErrors:\n" + errors.join("\n"));
         setLoading(false);
         return;
       }
-
-
 
       // Update local state
       setQuizBoxes((current) =>
@@ -922,7 +940,7 @@ export default function AddQuiz() {
         })
       );
     } else {
-      // INSERT new question into Supabase with schema-safe fallbacks
+      // INSERT new question into Supabase
       const insertPayloads: Record<string, unknown>[] = [
         {
           quizzes_id: selectedQuiz.id,
@@ -931,34 +949,16 @@ export default function AddQuiz() {
           option_b: questionDraft.options[1],
           option_c: questionDraft.options[2],
           option_d: questionDraft.options[3],
-          correct_option: String.fromCharCode(65 + questionDraft.correctAnswerIndex),
+          correct_option: correctChar,
         },
         {
           quiz_id: selectedQuiz.id,
-          chapter_id: selectedQuiz.chapterId ?? null,
-          question_title: questionDraft.questionTitle,
-          options: questionDraft.options,
-          correct_answer_index: questionDraft.correctAnswerIndex,
-        },
-        {
-          quizzes_id: selectedQuiz.id,
-          chapter_id: selectedQuiz.chapterId ?? null,
           question: questionDraft.questionTitle,
           option_a: questionDraft.options[0],
           option_b: questionDraft.options[1],
           option_c: questionDraft.options[2],
           option_d: questionDraft.options[3],
-          correct_option: String.fromCharCode(65 + questionDraft.correctAnswerIndex),
-        },
-        {
-          quizzes_id: selectedQuiz.id,
-          chapter_id: selectedQuiz.chapterId ?? null,
-          question: questionDraft.questionTitle,
-          option_a: questionDraft.options[0],
-          option_b: questionDraft.options[1],
-          option_c: questionDraft.options[2],
-          option_d: questionDraft.options[3],
-          answer: questionDraft.options[questionDraft.correctAnswerIndex] ?? "",
+          correct_option: correctChar,
         },
       ];
 
@@ -985,9 +985,7 @@ export default function AddQuiz() {
 
       if (!data) {
         console.error("Insert question error:", insertError?.message);
-        const { data: sampleData } = await supabase.from("quiz_questions").select("*").limit(1);
-        const columns = sampleData && sampleData.length > 0 ? Object.keys(sampleData[0]).join(", ") : "unknown";
-        alert("❌ Failed to save question.\n\nErrors:\n" + errors.join("\n") + "\n\nActual database columns in 'quiz_questions': " + columns);
+        alert("❌ Failed to save question.\n\nErrors:\n" + errors.join("\n"));
         setLoading(false);
         return;
       }
