@@ -11,8 +11,10 @@ type QuestionPaperRecord = {
   id: string;
   title: string;
   subjectName: string;
-  imageUrl: string;
+  bucketUrl: string;
   year: string | null;
+  district: string | null;
+  examType: string | null;
   createdAt: string | null;
 };
 
@@ -20,10 +22,68 @@ type FormState = {
   standard: string;
   subjectId: string;
   year: string;
-  imageUrl: string;
+  district: string;
+  examType: string;
+  bucketUrl: string;
 };
 
 const questionPaperTableName = "question_paper";
+
+const defaultDistricts = [
+  "Salem",
+  "Kanyakumari",
+  "Chennai",
+  "Coimbatore",
+  "Madurai",
+  "Erode",
+  "Tiruchirappalli",
+  "Tirunelveli",
+  "Vellore",
+  "Thanjavur",
+  "Dindigul",
+  "Karur",
+  "Namakkal",
+  "Nilgiris",
+  "Ariyalur",
+  "Chengalpattu",
+  "Cuddalore",
+  "Dharmapuri",
+  "Kallakurichi",
+  "Kanchipuram",
+  "Krishnagiri",
+  "Mayiladuthurai",
+  "Nagapattinam",
+  "Perambalur",
+  "Pudukkottai",
+  "Ramanathapuram",
+  "Ranipet",
+  "Sivaganga",
+  "Tenkasi",
+  "Theni",
+  "Thoothukudi",
+  "Tirupathur",
+  "Tiruppur",
+  "Tiruvallur",
+  "Tiruvannamalai",
+  "Tiruvarur",
+  "Viluppuram",
+  "Virudhunagar",
+];
+
+const defaultExamTypes = [
+  "First Mid Term",
+  "Second Mid Term",
+  "Third Mid Term",
+  "Quarterly Exam",
+  "Half Yearly Exam",
+  "First Revision Test",
+  "Second Revision Test",
+  "Revision Test 3",
+  "Model Exam",
+  "Public Exam",
+  "Annual Exam",
+  "Unit Test",
+];
 
 const getTextValue = (value: unknown): string => {
   if (typeof value !== "string") return "";
@@ -40,7 +100,7 @@ const getSubjectNameFromRow = (row: Record<string, unknown>): string => {
   );
 };
 
-const getQuestionPaperImageFromRow = (row: Record<string, unknown>): string => {
+const getQuestionPaperBucketUrlFromRow = (row: Record<string, unknown>): string => {
   return getTextValue(row.file_url);
 };
 
@@ -49,15 +109,35 @@ const getQuestionPaperYearFromRow = (row: Record<string, unknown>): string => {
   return getTextValue(row.year);
 };
 
+const getQuestionPaperDistrictFromRow = (row: Record<string, unknown>): string => {
+  return (
+    getTextValue(row.districts) ||
+    getTextValue(row.district) ||
+    getTextValue(row.district_name)
+  );
+};
+
+const getQuestionPaperExamTypeFromRow = (row: Record<string, unknown>): string => {
+  return (
+    getTextValue(row.exam_type) ||
+    getTextValue(row.examType) ||
+    getTextValue(row.exam_type_enum)
+  );
+};
+
 const newFormState = (): FormState => ({
   standard: "",
   subjectId: "",
   year: "",
-  imageUrl: "",
+  district: "",
+  examType: "",
+  bucketUrl: "",
 });
 
 export default function PostQuestionPaper() {
   const [formState, setFormState] = useState<FormState>(newFormState);
+  const [isCustomDistrict, setIsCustomDistrict] = useState(false);
+  const [isCustomExamType, setIsCustomExamType] = useState(false);
   const [subjectRecords, setSubjectRecords] = useState<SubjectRecord[]>([]);
   const [papers, setPapers] = useState<QuestionPaperRecord[]>([]);
   const [saving, setSaving] = useState(false);
@@ -120,13 +200,21 @@ export default function PostQuestionPaper() {
         const subjectName =
           subjectMatch?.subjectName || getSubjectNameFromRow(row) || "Unknown subject";
         const paperYear = getQuestionPaperYearFromRow(row);
+        const district = getQuestionPaperDistrictFromRow(row);
+        const examType = getQuestionPaperExamTypeFromRow(row);
+
+        const titleParts = [subjectName];
+        if (examType) titleParts.push(`- ${examType}`);
+        if (paperYear) titleParts.push(`(${paperYear})`);
 
         return {
           id,
-          title: paperYear ? `${subjectName} (${paperYear})` : subjectName,
+          title: titleParts.join(" "),
           subjectName,
-          imageUrl: getQuestionPaperImageFromRow(row),
+          bucketUrl: getQuestionPaperBucketUrlFromRow(row),
           year: paperYear || null,
+          district: district || null,
+          examType: examType || null,
           createdAt:
             typeof row.created_at === "string" ? row.created_at : null,
         };
@@ -155,10 +243,26 @@ export default function PostQuestionPaper() {
     );
   }, [formState.standard, subjectRecords]);
 
+  const districtOptions = useMemo(() => {
+    const fromDb = papers
+      .map((p) => p.district)
+      .filter((d): d is string => Boolean(d));
+    const merged = Array.from(new Set([...defaultDistricts, ...fromDb]));
+    return merged.sort((a, b) => a.localeCompare(b));
+  }, [papers]);
+
+  const examTypeOptions = useMemo(() => {
+    const fromDb = papers
+      .map((p) => p.examType)
+      .filter((e): e is string => Boolean(e));
+    const merged = Array.from(new Set([...defaultExamTypes, ...fromDb]));
+    return merged;
+  }, [papers]);
+
   const canSubmit =
-    formState.subjectId &&
-    formState.year.trim() &&
-    formState.imageUrl.trim();
+    Boolean(formState.subjectId) &&
+    Boolean(formState.year.trim()) &&
+    Boolean(formState.bucketUrl.trim());
 
   const saveQuestionPaper = async () => {
     if (!canSubmit || !selectedSubject) return;
@@ -166,53 +270,122 @@ export default function PostQuestionPaper() {
     setSaving(true);
 
     try {
-      const imageUrl = formState.imageUrl.trim();
-      const paperId = crypto.randomUUID();
+      try {
+        const savedUserStr = localStorage.getItem("admin_user");
+        if (savedUserStr) {
+          const parsedUser = JSON.parse(savedUserStr);
+          if (parsedUser?.name && parsedUser?.role) {
+            const client = supabase as any;
+            if (client?.rest) {
+              client.rest.headers = {
+                ...client.rest.headers,
+                "x-admin-username": parsedUser.name,
+                "x-admin-role": parsedUser.role,
+              };
+            }
+          }
+        }
+      } catch {
+        // Ignore header restore error
+      }
+
+      const bucketUrl = formState.bucketUrl.trim();
       const yearNum = parseInt(formState.year, 10);
       const parsedYear = Number.isNaN(yearNum) ? formState.year : yearNum;
 
-      const payload: Record<string, unknown> = {
-        id: paperId,
+      const basePayload: Record<string, unknown> = {
         subject_id: selectedSubject.id,
         year: parsedYear,
-        file_url: imageUrl,
+        file_url: bucketUrl,
       };
 
-      if (formState.standard) {
-        const stdNum = parseInt(formState.standard, 10);
-        payload.standard = Number.isNaN(stdNum) ? formState.standard : stdNum;
+      const primaryPayload: Record<string, unknown> = {
+        ...basePayload,
+      };
+
+      if (formState.district.trim()) {
+        primaryPayload.districts = formState.district.trim();
+      }
+
+      if (formState.examType.trim()) {
+        primaryPayload.exam_type = formState.examType.trim();
       }
 
       let insertedRow: Record<string, unknown> | null = null;
-      let detectedTableName = activeTable;
       let insertError: string | null = null;
 
-      const response = await supabase
+      let response = await supabase
         .from(questionPaperTableName)
-        .insert([payload])
+        .insert([primaryPayload])
         .select()
         .single();
 
       if (!response.error && response.data) {
         insertedRow = response.data as Record<string, unknown>;
-        detectedTableName = questionPaperTableName;
-        insertError = null;
       } else {
-        insertError = response.error?.message ?? insertError;
+        insertError = response.error?.message ?? null;
+
+        if (formState.district.trim()) {
+          const fallbackSingularPayload: Record<string, unknown> = {
+            ...basePayload,
+            district: formState.district.trim(),
+          };
+          if (formState.examType.trim()) {
+            fallbackSingularPayload.exam_type = formState.examType.trim();
+          }
+
+          const altResponse = await supabase
+            .from(questionPaperTableName)
+            .insert([fallbackSingularPayload])
+            .select()
+            .single();
+
+          if (!altResponse.error && altResponse.data) {
+            insertedRow = altResponse.data as Record<string, unknown>;
+            insertError = null;
+          }
+        }
+
+        if (!insertedRow) {
+          const baseResponse = await supabase
+            .from(questionPaperTableName)
+            .insert([basePayload])
+            .select()
+            .single();
+
+          if (!baseResponse.error && baseResponse.data) {
+            insertedRow = baseResponse.data as Record<string, unknown>;
+            insertError = null;
+          }
+        }
       }
 
-      if (!insertedRow || !detectedTableName) {
+      if (!insertedRow) {
         throw new Error(insertError ?? "Failed to save question paper.");
       }
 
-      setActiveTable(detectedTableName);
+      setActiveTable(questionPaperTableName);
+
+      const insertedDistrict =
+        getQuestionPaperDistrictFromRow(insertedRow) || formState.district.trim() || null;
+      const insertedExamType =
+        getQuestionPaperExamTypeFromRow(insertedRow) || formState.examType.trim() || null;
+      const insertedYear =
+        getQuestionPaperYearFromRow(insertedRow) || formState.year.trim() || null;
+
+      const titleParts = [selectedSubject.subjectName];
+      if (insertedExamType) titleParts.push(`- ${insertedExamType}`);
+      if (insertedYear) titleParts.push(`(${insertedYear})`);
+
       setPapers((current) => [
         {
           id: typeof insertedRow.id === "string" ? insertedRow.id : crypto.randomUUID(),
-          title: `${selectedSubject.subjectName} (${formState.year})`,
+          title: titleParts.join(" "),
           subjectName: selectedSubject.subjectName,
-          imageUrl: getQuestionPaperImageFromRow(insertedRow) || imageUrl,
-          year: getQuestionPaperYearFromRow(insertedRow) || formState.year,
+          bucketUrl: getQuestionPaperBucketUrlFromRow(insertedRow) || bucketUrl,
+          year: insertedYear,
+          district: insertedDistrict,
+          examType: insertedExamType,
           createdAt:
             typeof insertedRow.created_at === "string"
               ? insertedRow.created_at
@@ -222,6 +395,8 @@ export default function PostQuestionPaper() {
       ]);
 
       setFormState(newFormState());
+      setIsCustomDistrict(false);
+      setIsCustomExamType(false);
       loadPageData();
       alert("Question paper uploaded successfully.");
     } catch (error) {
@@ -293,7 +468,7 @@ export default function PostQuestionPaper() {
                   Post Question Paper
                 </h2>
                 <p className="mt-2 max-w-3xl text-sm text-slate-600">
-                  Select standard and subject, enter the year, upload the question paper image, and save into Supabase.
+                  Select standard, subject, year, district, exam type, and bucket URL to save into Supabase.
                 </p>
               </div>
             </div>
@@ -333,7 +508,7 @@ export default function PostQuestionPaper() {
           ) : null}
         </div>
 
-        <div className="mt-6 grid gap-5 md:grid-cols-2">
+        <div className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           <label className="block">
             <span className="text-sm font-semibold text-slate-700">
               Standard
@@ -407,43 +582,134 @@ export default function PostQuestionPaper() {
 
           <label className="block">
             <span className="text-sm font-semibold text-slate-700">
-              Image URL
+              District
+            </span>
+            <div className="mt-2 space-y-2">
+              <select
+                value={
+                  isCustomDistrict
+                    ? "__custom__"
+                    : formState.district
+                }
+                onChange={(event) => {
+                  const val = event.target.value;
+                  if (val === "__custom__") {
+                    setIsCustomDistrict(true);
+                    setFormState((current) => ({ ...current, district: "" }));
+                  } else {
+                    setIsCustomDistrict(false);
+                    setFormState((current) => ({ ...current, district: val }));
+                  }
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
+              >
+                <option value="">Select district (optional)</option>
+                {districtOptions.map((dist) => (
+                  <option key={dist} value={dist}>
+                    {dist}
+                  </option>
+                ))}
+                <option value="__custom__">+ Enter custom district...</option>
+              </select>
+
+              {isCustomDistrict ? (
+                <input
+                  type="text"
+                  placeholder="Type district name (e.g. Salem)"
+                  value={formState.district}
+                  onChange={(event) =>
+                    setFormState((current) => ({
+                      ...current,
+                      district: event.target.value,
+                    }))
+                  }
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-400"
+                />
+              ) : null}
+            </div>
+          </label>
+
+          <label className="block">
+            <span className="text-sm font-semibold text-slate-700">
+              Exam Type
+            </span>
+            <div className="mt-2 space-y-2">
+              <select
+                value={
+                  isCustomExamType
+                    ? "__custom__"
+                    : formState.examType
+                }
+                onChange={(event) => {
+                  const val = event.target.value;
+                  if (val === "__custom__") {
+                    setIsCustomExamType(true);
+                    setFormState((current) => ({ ...current, examType: "" }));
+                  } else {
+                    setIsCustomExamType(false);
+                    setFormState((current) => ({ ...current, examType: val }));
+                  }
+                }}
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
+              >
+                <option value="">Select exam type (optional)</option>
+                {examTypeOptions.map((exam) => (
+                  <option key={exam} value={exam}>
+                    {exam}
+                  </option>
+                ))}
+                <option value="__custom__">+ Enter custom exam type...</option>
+              </select>
+
+              {isCustomExamType ? (
+                <input
+                  type="text"
+                  placeholder="Type exam type (e.g. First Mid Term)"
+                  value={formState.examType}
+                  onChange={(event) =>
+                    setFormState((current) => ({
+                      ...current,
+                      examType: event.target.value,
+                    }))
+                  }
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-400"
+                />
+              ) : null}
+            </div>
+          </label>
+
+          <label className="block lg:col-span-3 md:col-span-2">
+            <span className="text-sm font-semibold text-slate-700">
+              Bucket URL
             </span>
             <input
-              type="url"
-              value={formState.imageUrl}
+              type="text"
+              value={formState.bucketUrl}
               onChange={(event) =>
                 setFormState((current) => ({
                   ...current,
-                  imageUrl: event.target.value,
+                  bucketUrl: event.target.value,
                 }))
               }
-              placeholder="https://example.com/question-paper.jpg"
-              className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
+              placeholder="Previous_year_Question_paper/Mathematics/2026/paper.pdf"
+              className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white font-mono text-sm"
             />
             <p className="mt-2 text-xs text-slate-500">
-              Paste the image URL here. Only this URL is stored in `question_paper.file_url`.
+              Paste the bucket URL here. Stored in `question_paper.file_url`.
             </p>
           </label>
         </div>
 
-        {formState.imageUrl.trim() ? (
+        {formState.bucketUrl.trim() ? (
           <div className="mt-6 rounded-3xl border border-slate-200 bg-slate-50 p-4">
             <p className="text-sm font-medium text-slate-700">
-              Image URL preview
+              Bucket URL preview
             </p>
             <textarea
               readOnly
-              value={formState.imageUrl}
-              className="mt-2 h-24 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 outline-none"
+              value={formState.bucketUrl}
+              className="mt-2 h-20 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 outline-none font-mono"
             />
-            <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-              <img
-                src={formState.imageUrl}
-                alt="Question paper preview"
-                className="max-h-64 w-full object-contain"
-              />
-            </div>
           </div>
         ) : null}
 
@@ -464,6 +730,8 @@ export default function PostQuestionPaper() {
             type="button"
             onClick={() => {
               setFormState(newFormState());
+              setIsCustomDistrict(false);
+              setIsCustomExamType(false);
             }}
             className="rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-sky-200 hover:text-sky-700"
           >
@@ -496,13 +764,13 @@ export default function PostQuestionPaper() {
               {papers.map((paper, index) => (
                 <div
                   key={paper.id}
-                  className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:flex-row"
+                  className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:flex-row md:items-start md:justify-between"
                 >
-                  <div className="flex items-start gap-4 md:min-w-0 md:flex-1">
-                    <span className="mt-1 flex h-8 w-8 items-center justify-center rounded-full bg-sky-600 text-sm font-semibold text-white">
+                  <div className="flex items-start gap-4 min-w-0 flex-1">
+                    <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-600 text-sm font-semibold text-white">
                       {index + 1}
                     </span>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <p className="break-words text-lg font-semibold text-slate-900">
                           {paper.title}
@@ -523,33 +791,43 @@ export default function PostQuestionPaper() {
                       <p className="mt-1 text-sm text-slate-600">
                         {paper.subjectName}
                       </p>
-                      {paper.year ? (
-                        <p className="mt-1 text-xs font-semibold uppercase tracking-[0.18em] text-sky-700">
-                          Year: {paper.year}
-                        </p>
-                      ) : null}
+
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {paper.district ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">
+                            📍 District: {paper.district}
+                          </span>
+                        ) : null}
+                        {paper.examType ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800">
+                            📝 Exam: {paper.examType}
+                          </span>
+                        ) : null}
+                        {paper.year ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                            📅 Year: {paper.year}
+                          </span>
+                        ) : null}
+                      </div>
+
                       {paper.createdAt ? (
-                        <p className="mt-1 text-xs uppercase tracking-[0.18em] text-slate-400">
+                        <p className="mt-2 text-xs uppercase tracking-[0.18em] text-slate-400">
                           {new Date(paper.createdAt).toLocaleString()}
                         </p>
                       ) : null}
+
+                      {paper.bucketUrl ? (
+                        <div className="mt-3 flex flex-col gap-1">
+                          <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                            Bucket URL
+                          </span>
+                          <span className="break-all rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono text-slate-700">
+                            {paper.bucketUrl}
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
-
-                  {paper.imageUrl ? (
-                    <a
-                      href={paper.imageUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="overflow-hidden rounded-2xl border border-slate-200 bg-white md:w-40"
-                    >
-                      <img
-                        src={paper.imageUrl}
-                        alt={paper.title}
-                        className="h-32 w-full object-cover"
-                      />
-                    </a>
-                  ) : null}
                 </div>
               ))}
             </div>
@@ -568,7 +846,7 @@ export default function PostQuestionPaper() {
 
           <div className="mt-6 rounded-3xl bg-slate-100 p-5">
             <p className="text-base leading-7 text-slate-700">
-              Subject dropdown values are loaded from `subjects`, and the pasted image URL is saved directly into `question_paper` with `subject_id`, `standard`, `year`, and `file_url`.
+              Subject dropdown values are loaded from `subjects`, and the entered bucket URL, district, and exam type are saved directly into `question_paper` with subject ID, standard, year, and file URL.
             </p>
           </div>
 

@@ -241,18 +241,23 @@ export default function NotesManager() {
 
   const selectedSubject = useMemo(
     () =>
-      visibleSubjects.find((subject) => subject.id === selectedSubjectId) ??
-      visibleSubjects[0] ??
-      null,
+      selectedSubjectId
+        ? (visibleSubjects.find((subject) => subject.id === selectedSubjectId) ??
+          null)
+        : null,
     [selectedSubjectId, visibleSubjects],
   );
 
   const visibleChapters = useMemo(
     () =>
-      chapters.filter(
-        (chapter) => chapter.subject_id === (selectedSubject?.id ?? ""),
-      ),
-    [chapters, selectedSubject],
+      selectedSubject
+        ? chapters.filter(
+            (chapter) => chapter.subject_id === selectedSubject.id,
+          )
+        : chapters.filter((chapter) =>
+            visibleSubjects.some((subject) => subject.id === chapter.subject_id),
+          ),
+    [chapters, selectedSubject, visibleSubjects],
   );
 
   const selectedChapter = useMemo(
@@ -315,21 +320,23 @@ export default function NotesManager() {
       const noteSubject = note.subject;
       const noteChapter = note.chapter;
 
-      if (!noteSubject || !noteChapter) return false;
-      if (noteSubject.standard !== mapUiStandardToDb(selectedStandard))
+      if (noteSubject && noteSubject.standard !== mapUiStandardToDb(selectedStandard)) {
         return false;
-      if (selectedSubject?.id && noteSubject.id !== selectedSubject.id)
+      }
+      if (selectedSubject?.id && noteSubject && noteSubject.id !== selectedSubject.id) {
         return false;
-      if (selectedChapterId && noteChapter.id !== selectedChapterId)
+      }
+      if (selectedChapterId && noteChapter && noteChapter.id !== selectedChapterId) {
         return false;
+      }
       if (!normalizedSearch) return true;
 
       return (
         (note.storage_path ?? "").toLowerCase().includes(normalizedSearch) ||
         getQuestionText(note.question).toLowerCase().includes(normalizedSearch) ||
         (note.question?.id ?? "").toLowerCase().includes(normalizedSearch) ||
-        noteChapter.name.toLowerCase().includes(normalizedSearch) ||
-        noteSubject.subject_name.toLowerCase().includes(normalizedSearch)
+        (noteChapter?.name ?? "").toLowerCase().includes(normalizedSearch) ||
+        (noteSubject?.subject_name ?? "").toLowerCase().includes(normalizedSearch)
       );
     });
   }, [
@@ -348,8 +355,8 @@ export default function NotesManager() {
     }> = [];
 
     filteredNotes.forEach((note) => {
-      const chapterId = note.chapter?.id ?? "";
-      if (!chapterId) return;
+      const chapterId = note.chapter?.id ?? "unlinked";
+      const chapterName = note.chapter?.name ?? "General Notes";
 
       const existingGroup = groups.find(
         (group) => group.chapterId === chapterId,
@@ -361,7 +368,7 @@ export default function NotesManager() {
 
       groups.push({
         chapterId,
-        chapterName: note.chapter?.name ?? "Unknown Chapter",
+        chapterName,
         notes: [note],
       });
     });
@@ -405,37 +412,73 @@ export default function NotesManager() {
   };
 
   const fetchQuestions = async () => {
-    const { data, error } = await supabase
-      .from("questions")
-      .select("*")
-      .order("created_at", { ascending: true });
+    let allQuestions: QuestionRow[] = [];
+    let page = 0;
+    const pageSize = 1000;
+    let hasMore = true;
 
-    if (error) {
-      console.error("Supabase questions fetch error:", error);
-      setFormMessage(error.message || "Unable to load questions.");
-      return [];
+    while (hasMore) {
+      const { data, error } = await supabase
+        .from("questions")
+        .select("*")
+        .range(page * pageSize, (page + 1) * pageSize - 1)
+        .order("created_at", { ascending: true });
+
+      if (error) {
+        console.error("Supabase questions fetch error:", error);
+        setFormMessage(error.message || "Unable to load questions.");
+        return [];
+      }
+
+      if (data && data.length > 0) {
+        allQuestions = [...allQuestions, ...(data as QuestionRow[])];
+        if (data.length < pageSize) {
+          hasMore = false;
+        } else {
+          page++;
+        }
+      } else {
+        hasMore = false;
+      }
     }
 
-    const rows = (data ?? []) as QuestionRow[];
-    setQuestions(rows);
-    return rows;
+    setQuestions(allQuestions);
+    return allQuestions;
   };
 
   const fetchNotes = async () => {
-    const { data, error } = await supabase
-      .from("admin_notes")
-      .select("*")
-      .order("created_at", { ascending: true });
+    let allNotes: NoteRow[] = [];
+    let page = 0;
+    const pageSize = 1000;
+    let hasMore = true;
 
-    if (error) {
-      console.error("Supabase admin_notes fetch error:", error);
-      setFormMessage(error.message || "Unable to load notes.");
-      return [];
+    while (hasMore) {
+      const { data, error } = await supabase
+        .from("admin_notes")
+        .select("*")
+        .range(page * pageSize, (page + 1) * pageSize - 1)
+        .order("created_at", { ascending: true });
+
+      if (error) {
+        console.error("Supabase admin_notes fetch error:", error);
+        setFormMessage(error.message || "Unable to load notes.");
+        return [];
+      }
+
+      if (data && data.length > 0) {
+        allNotes = [...allNotes, ...(data as NoteRow[])];
+        if (data.length < pageSize) {
+          hasMore = false;
+        } else {
+          page++;
+        }
+      } else {
+        hasMore = false;
+      }
     }
 
-    const rows = (data ?? []) as NoteRow[];
-    setNotes(rows);
-    return rows;
+    setNotes(allNotes);
+    return allNotes;
   };
 
   useEffect(() => {
@@ -446,23 +489,50 @@ export default function NotesManager() {
       const loadedQuestions = await fetchQuestions();
       await fetchNotes();
 
-      const firstSubject =
-        loadedSubjects.find(
-          (subject) => subject.standard === mapUiStandardToDb(selectedStandard),
-        ) ?? null;
-      const firstChapter =
-        loadedChapters.find(
-          (chapter) => chapter.subject_id === (firstSubject?.id ?? ""),
-        ) ?? null;
+      const savedStandard =
+        (globalThis.localStorage?.getItem(
+          "admin_notes_standard",
+        ) as Standard) || selectedStandard;
+      const savedSubjectId =
+        globalThis.localStorage?.getItem("admin_notes_subject_id") || "";
+      const savedChapterId =
+        globalThis.localStorage?.getItem("admin_notes_chapter_id") || "";
 
-      setSelectedSubjectId(firstSubject?.id ?? "");
-      setSelectedChapterId(firstChapter?.id ?? "");
+      const activeStandard =
+        savedStandard === "10th" || savedStandard === "12th"
+          ? savedStandard
+          : "10th";
+      setSelectedStandard(activeStandard);
+
+      const matchingSubjects = loadedSubjects.filter(
+        (subject) => subject.standard === mapUiStandardToDb(activeStandard),
+      );
+
+      const validSubject = savedSubjectId
+        ? (matchingSubjects.find((subject) => subject.id === savedSubjectId) ??
+          null)
+        : null;
+      setSelectedSubjectId(validSubject?.id ?? "");
+
+      if (
+        savedChapterId &&
+        loadedChapters.some(
+          (chapter) =>
+            chapter.id === savedChapterId &&
+            chapter.subject_id === (validSubject?.id ?? ""),
+        )
+      ) {
+        setSelectedChapterId(savedChapterId);
+      } else {
+        setSelectedChapterId("");
+      }
+
       setForm(
         getInitialForm(
           loadedSubjects,
           loadedChapters,
           loadedQuestions,
-          selectedStandard,
+          activeStandard,
         ),
       );
       setIsLoading(false);
@@ -472,21 +542,55 @@ export default function NotesManager() {
   }, []);
 
   useEffect(() => {
-    if (!visibleSubjects.some((subject) => subject.id === selectedSubjectId)) {
-      const nextSubjectId = visibleSubjects[0]?.id ?? "";
-      setSelectedSubjectId(nextSubjectId);
-      setSelectedChapterId(
-        chapters.find((chapter) => chapter.subject_id === nextSubjectId)?.id ??
-          "",
+    try {
+      globalThis.localStorage?.setItem(
+        "admin_notes_standard",
+        selectedStandard,
       );
-    }
-  }, [chapters, selectedSubjectId, visibleSubjects]);
+    } catch {}
+  }, [selectedStandard]);
 
   useEffect(() => {
-    if (selectedChapterId !== "" && !visibleChapters.some((chapter) => chapter.id === selectedChapterId)) {
-      setSelectedChapterId(visibleChapters[0]?.id ?? "");
+    try {
+      if (selectedSubjectId) {
+        globalThis.localStorage?.setItem(
+          "admin_notes_subject_id",
+          selectedSubjectId,
+        );
+      }
+    } catch {}
+  }, [selectedSubjectId]);
+
+  useEffect(() => {
+    try {
+      globalThis.localStorage?.setItem(
+        "admin_notes_chapter_id",
+        selectedChapterId,
+      );
+    } catch {}
+  }, [selectedChapterId]);
+
+  useEffect(() => {
+    if (
+      !isLoading &&
+      visibleSubjects.length > 0 &&
+      !visibleSubjects.some((subject) => subject.id === selectedSubjectId)
+    ) {
+      const nextSubjectId = visibleSubjects[0]?.id ?? "";
+      setSelectedSubjectId(nextSubjectId);
+      setSelectedChapterId("");
     }
-  }, [selectedChapterId, visibleChapters]);
+  }, [chapters, isLoading, selectedSubjectId, visibleSubjects]);
+
+  useEffect(() => {
+    if (
+      !isLoading &&
+      selectedChapterId !== "" &&
+      !visibleChapters.some((chapter) => chapter.id === selectedChapterId)
+    ) {
+      setSelectedChapterId("");
+    }
+  }, [isLoading, selectedChapterId, visibleChapters]);
 
   const openModal = () => {
     setEditingNoteId(null);
@@ -671,8 +775,20 @@ export default function NotesManager() {
         (subject) => subject.id === form.subjectId,
       );
       if (selectedFormSubject) {
-        setSelectedStandard(mapDbStandardToUi(selectedFormSubject.standard));
+        const nextStandard = mapDbStandardToUi(selectedFormSubject.standard);
+        setSelectedStandard(nextStandard);
         setSelectedSubjectId(selectedFormSubject.id);
+        try {
+          globalThis.localStorage?.setItem("admin_notes_standard", nextStandard);
+          globalThis.localStorage?.setItem(
+            "admin_notes_subject_id",
+            selectedFormSubject.id,
+          );
+          globalThis.localStorage?.setItem(
+            "admin_notes_chapter_id",
+            form.chapterId,
+          );
+        } catch {}
       }
 
       setSelectedChapterId(form.chapterId);
@@ -771,8 +887,19 @@ export default function NotesManager() {
                   Subject
                 </p>
                 <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubjectId("")}
+                    className={`rounded-full border px-5 py-3 text-base font-semibold transition ${
+                      selectedSubjectId === ""
+                        ? "border-[#a4c9ff] bg-[#dceaff] text-[#2d63ea]"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-sky-200 hover:text-[#2d63ea]"
+                    }`}
+                  >
+                    All Subjects
+                  </button>
                   {visibleSubjects.map((subject) => {
-                    const isActive = selectedSubject?.id === subject.id;
+                    const isActive = selectedSubjectId === subject.id;
                     return (
                       <button
                         key={subject.id}
@@ -834,7 +961,7 @@ export default function NotesManager() {
               </div>
               <div>
                 <h2 className="text-3xl font-bold tracking-tight text-slate-900">
-                  {selectedSubject?.subject_name ?? "No Subject Selected"}
+                  {selectedSubject?.subject_name ?? "All Subjects"}
                 </h2>
                 <p className="mt-1 text-base text-slate-500">
                   {selectedChapter ? `${selectedChapter.name} | ` : ""}
