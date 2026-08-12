@@ -12,6 +12,7 @@ type QuestionPaperRecord = {
   title: string;
   subjectName: string;
   bucketUrl: string;
+  standard: string | null;
   year: string | null;
   district: string | null;
   examType: string | null;
@@ -102,6 +103,13 @@ const getSubjectNameFromRow = (row: Record<string, unknown>): string => {
 
 const getQuestionPaperBucketUrlFromRow = (row: Record<string, unknown>): string => {
   return getTextValue(row.file_url);
+};
+
+const getQuestionPaperStandardFromRow = (row: Record<string, unknown>): string | null => {
+  if (row.standard !== null && row.standard !== undefined && row.standard !== "") {
+    return String(row.standard);
+  }
+  return null;
 };
 
 const getQuestionPaperYearFromRow = (row: Record<string, unknown>): string => {
@@ -196,6 +204,8 @@ export default function PostQuestionPaper() {
         const subjectMatch = mappedSubjects.find((item) => item.id === subjectId);
         const subjectName =
           subjectMatch?.subjectName || getSubjectNameFromRow(row) || "Unknown subject";
+        const paperStandard =
+          getQuestionPaperStandardFromRow(row) || subjectMatch?.standard || null;
         const paperYear = getQuestionPaperYearFromRow(row);
         const district = getQuestionPaperDistrictFromRow(row);
         const examType = getQuestionPaperExamTypeFromRow(row);
@@ -209,6 +219,7 @@ export default function PostQuestionPaper() {
           title: titleParts.join(" "),
           subjectName,
           bucketUrl: getQuestionPaperBucketUrlFromRow(row),
+          standard: paperStandard,
           year: paperYear || null,
           district: district || null,
           examType: examType || null,
@@ -238,6 +249,22 @@ export default function PostQuestionPaper() {
       (subject) => subject.standard === formState.standard,
     );
   }, [formState.standard, subjectRecords]);
+
+  const standardOptions = useMemo(() => {
+    const fromSubjects = subjectRecords
+      .map((s) => s.standard)
+      .filter((std): std is string => Boolean(std));
+    const fromPapers = papers
+      .map((p) => p.standard)
+      .filter((std): std is string => Boolean(std));
+    const merged = Array.from(new Set(["10", "12", ...fromSubjects, ...fromPapers]));
+    return merged.sort((a, b) => {
+      const numA = parseInt(a, 10);
+      const numB = parseInt(b, 10);
+      if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
+      return a.localeCompare(b);
+    });
+  }, [subjectRecords, papers]);
 
   const districtOptions = useMemo(() => {
     const fromDb = papers
@@ -289,11 +316,19 @@ export default function PostQuestionPaper() {
       const yearNum = parseInt(formState.year, 10);
       const parsedYear = Number.isNaN(yearNum) ? formState.year : yearNum;
 
+      const selectedStandardVal = formState.standard || selectedSubject.standard || "";
+      const stdNum = parseInt(selectedStandardVal, 10);
+      const parsedStandard = !Number.isNaN(stdNum) ? stdNum : (selectedStandardVal.trim() || null);
+
       const basePayload: Record<string, unknown> = {
         subject_id: selectedSubject.id,
         year: parsedYear,
         file_url: bucketUrl,
       };
+
+      if (parsedStandard !== null) {
+        basePayload.standard = parsedStandard;
+      }
 
       const primaryPayload: Record<string, unknown> = {
         ...basePayload,
@@ -360,6 +395,9 @@ export default function PostQuestionPaper() {
         throw new Error(insertError ?? "Failed to save question paper.");
       }
 
+      const insertedStandard =
+        getQuestionPaperStandardFromRow(insertedRow) ||
+        (parsedStandard !== null ? String(parsedStandard) : null);
       const insertedDistrict =
         getQuestionPaperDistrictFromRow(insertedRow) || formState.district.trim() || null;
       const insertedExamType =
@@ -377,6 +415,7 @@ export default function PostQuestionPaper() {
           title: titleParts.join(" "),
           subjectName: selectedSubject.subjectName,
           bucketUrl: getQuestionPaperBucketUrlFromRow(insertedRow) || bucketUrl,
+          standard: insertedStandard,
           year: insertedYear,
           district: insertedDistrict,
           examType: insertedExamType,
@@ -519,8 +558,11 @@ export default function PostQuestionPaper() {
               className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
             >
               <option value="">Select standard</option>
-              <option value="10">10</option>
-              <option value="12">12</option>
+              {standardOptions.map((std) => (
+                <option key={std} value={std}>
+                  {std}
+                </option>
+              ))}
             </select>
           </label>
 
@@ -545,7 +587,7 @@ export default function PostQuestionPaper() {
               {visibleSubjects.map((subject) => (
                 <option key={subject.id} value={subject.id}>
                   {subject.subjectName}
-                  {subject.standard ? ` - Standard ${subject.standard}` : ""}
+                  {subject.standard ? ` - ${subject.standard}` : ""}
                 </option>
               ))}
             </select>
@@ -787,6 +829,11 @@ export default function PostQuestionPaper() {
                       </p>
 
                       <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {paper.standard ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-800">
+                            🎓 Std {paper.standard}
+                          </span>
+                        ) : null}
                         {paper.district ? (
                           <span className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">
                             📍 District: {paper.district}
