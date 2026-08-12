@@ -72,33 +72,6 @@ const mapDbStandardToUi = (standard: DbStandard): Standard =>
 const mapUiStandardToDb = (standard: Standard): DbStandard =>
   standard === "10th" ? "10" : "12";
 
-const getErrorMessage = (error: unknown, fallback: string) => {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message;
-  }
-
-  if (error && typeof error === "object") {
-    const errorRecord = error as Record<string, unknown>;
-    const message =
-      typeof errorRecord.message === "string" ? errorRecord.message : "";
-    const details =
-      typeof errorRecord.details === "string" ? errorRecord.details : "";
-    const hint = typeof errorRecord.hint === "string" ? errorRecord.hint : "";
-    const code = typeof errorRecord.code === "string" ? errorRecord.code : "";
-    const parts = [
-      message,
-      details,
-      hint ? `Hint: ${hint}` : "",
-      code ? `Code: ${code}` : "",
-    ].filter(Boolean);
-    if (parts.length > 0) {
-      return parts.join(" ");
-    }
-  }
-
-  return fallback;
-};
-
 const formatTimestamp = (value: string | null) => {
   if (!value) return "Recently updated";
   const date = new Date(value);

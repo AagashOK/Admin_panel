@@ -144,7 +144,6 @@ export default function PostQuestionPaper() {
   const [deletingPaperId, setDeletingPaperId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeTable, setActiveTable] = useState<string | null>(null);
 
   const loadPageData = useCallback(async () => {
     setLoading(true);
@@ -172,7 +171,6 @@ export default function PostQuestionPaper() {
       .filter((subject) => subject.id && subject.subjectName);
 
     let papersError: string | null = null;
-    let detectedTable: string | null = null;
     let loadedRows: Record<string, unknown>[] = [];
 
     const response = await supabase
@@ -181,7 +179,6 @@ export default function PostQuestionPaper() {
       .order("created_at", { ascending: false });
 
     if (!response.error) {
-      detectedTable = questionPaperTableName;
       loadedRows = (response.data ?? []) as Record<string, unknown>[];
       papersError = null;
     } else {
@@ -223,7 +220,6 @@ export default function PostQuestionPaper() {
 
     setSubjectRecords(mappedSubjects);
     setPapers(mappedPapers);
-    setActiveTable(detectedTable);
     setLoadError(papersError);
     setLoading(false);
   }, []);
@@ -363,8 +359,6 @@ export default function PostQuestionPaper() {
       if (!insertedRow) {
         throw new Error(insertError ?? "Failed to save question paper.");
       }
-
-      setActiveTable(questionPaperTableName);
 
       const insertedDistrict =
         getQuestionPaperDistrictFromRow(insertedRow) || formState.district.trim() || null;
