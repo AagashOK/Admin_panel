@@ -18,10 +18,32 @@ create table if not exists public.sessions (
 comment on table public.sessions is 'Meeting sessions synced from admin Create Meeting page';
 
 alter table public.sessions
+  alter column id set not null;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint 
+    where conrelid = 'public.sessions'::regclass 
+      and contype = 'p'
+  ) then
+    alter table public.sessions add primary key (id);
+  end if;
+end $$;
+
+create unique index if not exists sessions_id_key on public.sessions (id);
+
+alter table public.sessions
   add column if not exists description text;
 
 alter table public.sessions
   add column if not exists "Seat_Limited" integer;
+
+alter table public.sessions
+  add column if not exists seat_limited integer;
+
+alter table public.sessions
+  add column if not exists seat_limit integer;
 
 alter table public.sessions
   add column if not exists status text default 'not started';
@@ -31,6 +53,9 @@ alter table public.sessions
 
 alter table public.sessions
   add column if not exists recorded_url text;
+
+alter table public.sessions
+  add column if not exists recording_url text;
 
 -- Compatibility: older deployments may have used `public.session` instead.
 alter table if exists public.session

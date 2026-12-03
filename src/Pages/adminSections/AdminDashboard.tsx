@@ -12,6 +12,7 @@ import DiscussionPage from "../DiscussionPage";
 import FeedbackPage from "../FeedbackPage";
 import PostUpdateAndNews from "../PostUpdateAndNews";
 import PostQuestionPaper from "../PostQuestionPaper";
+import ImportantQuestion from "../ImportantQuestion";
 
 
 type QuickAction = {
@@ -102,6 +103,22 @@ const sidebarActions: SidebarAction[] = [
     icon: (
       <path
         d="M8 4v3M16 4v3M4 10h16M6 7h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm3 7h6M9 17h3"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    ),
+  },
+  {
+    id: "important-question",
+    label: "Important question",
+    summary: "Push important questions by subject and chapter",
+    order: 9,
+    icon: (
+      <path
+        d="M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.3l-4.8 2.6.9-5.4-3.9-3.8 5.4-.8L12 3Z"
         fill="none"
         stroke="currentColor"
         strokeLinecap="round"
@@ -688,6 +705,8 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
             <PostUpdateAndNews />
           ) : selectedPage === "create-meeting" ? (
             <CreateMeeting />
+          ) : selectedPage === "important-question" ? (
+            <ImportantQuestion />
           ) : selectedPage === "add-quiz" ? (
             <AddQuiz />
           ) : selectedPage === "videos" ? (
