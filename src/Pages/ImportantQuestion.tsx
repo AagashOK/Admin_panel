@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { setAdminHeaders, supabase } from "../lib/supabaseClient";
 
 const IMPORTANT_QUESTION_TABLE = "important_Queation";
+const QUESTION_MARK_CATEGORIES = ["2m", "3m", "4m", "5m", "7m", "10m"] as const;
+type QuestionMarkCategory = (typeof QUESTION_MARK_CATEGORIES)[number];
 
 type SubjectRow = {
   id: string;
@@ -21,6 +23,7 @@ type ImportantQuestionRow = {
   subject_id: string;
   chapter_id: string;
   question: string;
+  category: QuestionMarkCategory | null;
 };
 
 type ImportantQuestionView = ImportantQuestionRow & {
@@ -33,12 +36,14 @@ type FormState = {
   subjectId: string;
   chapterId: string;
   question: string;
+  category: QuestionMarkCategory | "";
 };
 
 const initialFormState = (): FormState => ({
   subjectId: "",
   chapterId: "",
   question: "",
+  category: "",
 });
 
 const restoreAdminHeaders = () => {
@@ -133,6 +138,11 @@ export default function ImportantQuestion() {
           const subjectId = typeof row.subject_id === "string" ? row.subject_id : "";
           const chapterId = typeof row.chapter_id === "string" ? row.chapter_id : "";
           const question = typeof row.question === "string" ? row.question : "";
+          const category = QUESTION_MARK_CATEGORIES.includes(
+            row.category as QuestionMarkCategory
+          )
+            ? (row.category as QuestionMarkCategory)
+            : null;
 
           if (!Number.isFinite(id)) return null;
 
@@ -142,6 +152,7 @@ export default function ImportantQuestion() {
             subject_id: subjectId,
             chapter_id: chapterId,
             question,
+            category,
           };
         })
         .filter((row): row is ImportantQuestionRow => row !== null);
@@ -224,7 +235,8 @@ export default function ImportantQuestion() {
   const canSubmit =
     Boolean(form.subjectId) &&
     Boolean(form.chapterId) &&
-    Boolean(form.question.trim());
+    Boolean(form.question.trim()) &&
+    Boolean(form.category);
 
   const handleSubjectChange = (subjectId: string) => {
     setErrorMessage(null);
@@ -257,8 +269,8 @@ export default function ImportantQuestion() {
   const handleSave = async () => {
     const trimmedQuestion = form.question.trim();
 
-    if (!form.subjectId || !form.chapterId || !trimmedQuestion) {
-      setErrorMessage("Please select subject name, chapter name, and enter a question.");
+    if (!form.subjectId || !form.chapterId || !trimmedQuestion || !form.category) {
+      setErrorMessage("Please select subject, chapter, category, and enter a question.");
       return;
     }
 
@@ -271,6 +283,7 @@ export default function ImportantQuestion() {
       subject_id: form.subjectId,
       chapter_id: form.chapterId,
       question: trimmedQuestion,
+      category: form.category,
     };
 
     if (editingId !== null) {
@@ -321,6 +334,7 @@ export default function ImportantQuestion() {
       subjectId: item.subject_id,
       chapterId: item.chapter_id,
       question: item.question,
+      category: item.category ?? "",
     });
   };
 
@@ -545,6 +559,31 @@ export default function ImportantQuestion() {
           </label>
         </div>
 
+        <div className="mt-6 max-w-sm">
+          <label className="block">
+            <span className="text-sm font-semibold text-slate-700">Category</span>
+            <select
+              value={form.category}
+              onChange={(event) => {
+                setErrorMessage(null);
+                setSuccessMessage(null);
+                setForm((current) => ({
+                  ...current,
+                  category: event.target.value as FormState["category"],
+                }));
+              }}
+              className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
+            >
+              <option value="">Select category</option>
+              {QUESTION_MARK_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
         {errorMessage ? (
           <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
             {errorMessage}
@@ -643,6 +682,11 @@ export default function ImportantQuestion() {
                       <span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-semibold text-violet-800">
                         {item.chapterName}
                       </span>
+                      {item.category ? (
+                        <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                          {item.category}
+                        </span>
+                      ) : null}
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -688,7 +732,7 @@ export default function ImportantQuestion() {
           </p>
 
           <div className="mt-6 rounded-3xl bg-slate-100 p-5 text-sm leading-7 text-slate-700">
-            Saves directly to <span className="font-mono font-semibold">public.{IMPORTANT_QUESTION_TABLE}</span> with <span className="font-mono">subject_id</span>, <span className="font-mono">chapter_id</span>, and <span className="font-mono">question</span>.
+            Saves directly to <span className="font-mono font-semibold">public.{IMPORTANT_QUESTION_TABLE}</span> with <span className="font-mono">subject_id</span>, <span className="font-mono">chapter_id</span>, <span className="font-mono">question</span>, and the enum-backed <span className="font-mono">category</span>.
           </div>
 
           <div className="mt-6 rounded-3xl bg-sky-50 p-5">
