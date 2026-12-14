@@ -18,12 +18,14 @@ type ChapterRow = {
 };
 
 type ImportantQuestionRow = {
-  id: number;
+  // Supabase tables may use either bigint or UUID primary keys.
+  id: number | string;
   created_at: string | null;
   subject_id: string;
   chapter_id: string;
   question: string;
   category: QuestionMarkCategory | null;
+  storage_path: string | null;
 };
 
 type ImportantQuestionView = ImportantQuestionRow & {
@@ -37,6 +39,7 @@ type FormState = {
   chapterId: string;
   question: string;
   category: QuestionMarkCategory | "";
+  storagePath: string;
 };
 
 const initialFormState = (): FormState => ({
@@ -44,6 +47,7 @@ const initialFormState = (): FormState => ({
   chapterId: "",
   question: "",
   category: "",
+  storagePath: "",
 });
 
 const restoreAdminHeaders = () => {
@@ -80,11 +84,11 @@ export default function ImportantQuestion() {
   const [standardFilter, setStandardFilter] = useState<string>("all");
 
   const [form, setForm] = useState<FormState>(initialFormState);
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -134,7 +138,12 @@ export default function ImportantQuestion() {
     } else {
       const normalized = ((importantRes.data ?? []) as Array<Record<string, unknown>>)
         .map((row): ImportantQuestionRow | null => {
-          const id = typeof row.id === "number" ? row.id : Number(row.id);
+          const id =
+            typeof row.id === "number"
+              ? row.id
+              : typeof row.id === "string" && row.id.trim()
+              ? row.id
+              : null;
           const subjectId = typeof row.subject_id === "string" ? row.subject_id : "";
           const chapterId = typeof row.chapter_id === "string" ? row.chapter_id : "";
           const question = typeof row.question === "string" ? row.question : "";
@@ -144,7 +153,9 @@ export default function ImportantQuestion() {
             ? (row.category as QuestionMarkCategory)
             : null;
 
-          if (!Number.isFinite(id)) return null;
+          if (id === null || (typeof id === "number" && !Number.isFinite(id))) {
+            return null;
+          }
 
           return {
             id,
@@ -153,6 +164,8 @@ export default function ImportantQuestion() {
             chapter_id: chapterId,
             question,
             category,
+            storage_path:
+              typeof row.storage_path === "string" ? row.storage_path : null,
           };
         })
         .filter((row): row is ImportantQuestionRow => row !== null);
@@ -284,6 +297,7 @@ export default function ImportantQuestion() {
       chapter_id: form.chapterId,
       question: trimmedQuestion,
       category: form.category,
+      storage_path: form.storagePath.trim() || null,
     };
 
     if (editingId !== null) {
@@ -335,10 +349,11 @@ export default function ImportantQuestion() {
       chapterId: item.chapter_id,
       question: item.question,
       category: item.category ?? "",
+      storagePath: item.storage_path ?? "",
     });
   };
 
-  const handleDelete = async (id: number) => {
+  const handleDelete = async (id: number | string) => {
     const confirmed = globalThis.confirm(
       "Do you want to delete this important question?"
     );
@@ -584,6 +599,31 @@ export default function ImportantQuestion() {
           </label>
         </div>
 
+        <div className="mt-6">
+          <label className="block">
+            <span className="text-sm font-semibold text-slate-700">
+              Notes bucket link <span className="font-normal text-slate-400">(optional)</span>
+            </span>
+            <input
+              type="url"
+              value={form.storagePath}
+              onChange={(event) => {
+                setErrorMessage(null);
+                setSuccessMessage(null);
+                setForm((current) => ({
+                  ...current,
+                  storagePath: event.target.value,
+                }));
+              }}
+              placeholder="https://...supabase.co/storage/v1/object/public/..."
+              className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 outline-none transition focus:border-sky-300 focus:bg-white"
+            />
+            <span className="mt-2 block text-xs text-slate-500">
+              Paste the public Supabase Storage URL for this question&apos;s notes.
+            </span>
+          </label>
+        </div>
+
         {errorMessage ? (
           <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
             {errorMessage}
@@ -712,6 +752,21 @@ export default function ImportantQuestion() {
                     {item.question}
                   </p>
 
+                  {item.storage_path ? (
+                    <a
+                      href={item.storage_path}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-3 inline-flex max-w-full break-all text-sm font-semibold text-sky-700 underline hover:text-sky-900"
+                    >
+                      Open notes link
+                    </a>
+                  ) : (
+                    <p className="mt-3 text-xs font-medium text-amber-600">
+                      Notes link not added yet
+                    </p>
+                  )}
+
                   <p className="mt-2 text-xs font-medium text-slate-400">
                     Added: {formatDateTime(item.created_at)}
                   </p>
@@ -732,7 +787,7 @@ export default function ImportantQuestion() {
           </p>
 
           <div className="mt-6 rounded-3xl bg-slate-100 p-5 text-sm leading-7 text-slate-700">
-            Saves directly to <span className="font-mono font-semibold">public.{IMPORTANT_QUESTION_TABLE}</span> with <span className="font-mono">subject_id</span>, <span className="font-mono">chapter_id</span>, <span className="font-mono">question</span>, and the enum-backed <span className="font-mono">category</span>.
+            Saves directly to <span className="font-mono font-semibold">public.{IMPORTANT_QUESTION_TABLE}</span> with <span className="font-mono">subject_id</span>, <span className="font-mono">chapter_id</span>, <span className="font-mono">question</span>, <span className="font-mono">category</span>, and the optional <span className="font-mono">storage_path</span> notes link.
           </div>
 
           <div className="mt-6 rounded-3xl bg-sky-50 p-5">
